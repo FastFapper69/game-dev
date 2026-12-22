@@ -28,7 +28,7 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = '4b5f4f1';
+  var BUILD = '96c0176';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
@@ -424,7 +424,7 @@ hook(true);
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.4b5f4f1.pck","fileSizes":{"index.4b5f4f1.pck":69571572,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.96c0176.pck","fileSizes":{"index.96c0176.pck":73074092,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
