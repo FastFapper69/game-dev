@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
-	<head><script>// Crash reports for ARPG (převzato z Ashes in the Rain gen/deploy/crash.js). When a phone's browser kills the page (out of memory) it gets
+	<head><script>window.arpgPublic=1</script><script>// Crash reports for ARPG (převzato z Ashes in the Rain gen/deploy/crash.js). When a phone's browser kills the page (out of memory) it gets
 // no chance to say so; so the game leaves breadcrumbs in localStorage as it runs, and the next load
 // sends the last ones home if the page did not go away cleanly. Script errors are sent as they happen.
 (function () {
@@ -28,7 +28,7 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = '3df210f';
+  var BUILD = 'e8a74b6';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
@@ -129,7 +129,8 @@
 </script>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<title>ARPG</title>
+		<title>Heartrot</title>
+		<meta name="description" content="Heartrot: a forest action RPG in your browser."><meta name="apple-mobile-web-app-title" content="Heartrot"><meta name="theme-color" content="#0a1016">
 		<style>
 html, body, #canvas {
 	margin: 0;
@@ -218,8 +219,182 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><style>html,body{background:#0c0c0e;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}</style><script>(function(){var n=function(e){e.preventDefault();};["gesturestart","gesturechange","gestureend","dblclick","contextmenu","selectstart"].forEach(function(t){document.addEventListener(t,n,{passive:false});});document.addEventListener("touchmove",function(e){if(e.scale&&e.scale!==1)e.preventDefault();},{passive:false});})();</script><script>(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var L=[];function W(o){var c=o?new C(o):new C();L.push(c);return c;}W.prototype=C.prototype;window.AudioContext=W;if(window.webkitAudioContext)window.webkitAudioContext=W;function wake(){for(var i=0;i<L.length;i++){var c=L[i];if(c.state!=='running'&&c.state!=='closed'){try{c.resume();}catch(e){}}}}['touchend','pointerup','keydown'].forEach(function(t){document.addEventListener(t,wake,{capture:true,passive:true});});document.addEventListener('visibilitychange',function(){if(!document.hidden)wake();});})();</script><script>(function(){var B=null,N=0,D=/[?&]debug=1/.test(location.search)||/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname);function show(m){try{if(!D||N>12)return;N++;if(!B){B=document.createElement("div");B.style.cssText="position:fixed;left:6px;bottom:6px;max-width:70vw;z-index:99999;pointer-events:none;font:11px monospace;color:#fff;background:rgba(160,0,0,.85);padding:4px 6px;white-space:pre-wrap";(document.body||document.documentElement).appendChild(B);}B.textContent+=String(m).slice(0,300)+"\n";}catch(e){}}window.addEventListener("error",function(e){show("ERR "+(e.message||e)+" @"+(e.filename||"").split("/").pop()+":"+(e.lineno||""));});window.addEventListener("unhandledrejection",function(e){show("REJ "+(e.reason&&(e.reason.message||e.reason)));});var ce=console.error;console.error=function(){try{show("CE "+Array.prototype.join.call(arguments," "));}catch(e){}return ce.apply(console,arguments);};})();</script>
-	</head>
+<script>/*glasync*/(() => {
+let box = null, bar = null;
+window.hvozdLoad = k => {
+if (k > 1) { if (window.__glw) { __glw.playing = true; __glw.rest(); } if (box) { const b = box; box = null; b.style.opacity = 0; setTimeout(() => b.remove(), 400); } return; }
+if (!box) {
+box = document.createElement('div');
+box.id = 'hvozd-load';
+box.style.cssText = 'position:fixed;inset:0;z-index:9000;background:#0a1016;color:#b9c8c4;font:600 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .35s;pointer-events:none';
+box.innerHTML = '<div>Preparing the forest…</div><div style="width:min(46vw,340px);height:4px;border-radius:2px;background:#1c2a30;overflow:hidden"><div style="height:100%;width:0;background:#d9a65a;transition:width .3s"></div></div>';
+bar = box.lastChild.firstChild;
+(document.body || document.documentElement).appendChild(box);
+}
+bar.style.width = Math.round(k * 100) + '%';
+};
+})();
+(() => {
+if (/[?&]glasync=0/.test(location.search) || !window.WebGL2RenderingContext) return;
+const P = WebGL2RenderingContext.prototype, N = {};
+const FNS = ['getParameter', 'shaderSource', 'compileShader', 'getShaderParameter', 'getShaderInfoLog', 'attachShader', 'deleteShader', 'linkProgram',
+'getProgramParameter', 'getProgramInfoLog', 'getActiveUniform', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding',
+'transformFeedbackVaryings', 'bindAttribLocation', 'useProgram', 'deleteProgram'];
+for (const n of FNS) N[n] = P[n];
+const DONE = 0x91B1, LINK = 0x8B82, POLL = 40, LATE = 4000, UNIFORMS = 0x8B86;
+const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), errors: [],
+busy() { for (const p of [...W.wait]) if (ready(p)) finish(p); return W.wait.size; }};
+const H = {};
+let hooked = false;
+function hook(on) { if (on !== hooked) { hooked = on; for (const n in H) P[n] = on ? H[n] : N[n]; } }
+W.rest = () => { if (W.playing && W.wait.size === 0 && cur === null) hook(false); };
+let gl = null, ext = null, cur = null;
+function Loc(p, name) { this.p = p; this.name = name; this.real = undefined; }
+const RU = /\s*uniform[ \t]+(?:(?:highp|mediump|lowp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*(?:\[([^\]]+)\])?[ \t]*[;=]/y;
+function uniforms(q) {
+if (q.list) return q.list;
+const out = new Map();
+for (const s of q.sh) for (let src = s.__src || '', i = 0; (i = src.indexOf('uniform ', i)) >= 0; i += 8) {
+RU.lastIndex = i;
+const m = RU.exec(src);
+if (!m) continue;
+const n = m[3] === undefined ? 1 : (parseInt(m[3]) || 64);
+const o = out.get(m[2]);
+if (!o || o.size < n) out.set(m[2], {name: m[3] === undefined ? m[2] : m[2] + '[0]', size: n, type: 0x1406});
+}
+return q.list = [...out.values()];
+}
+function start(p) {
+const q = p.__lz;
+if (q.on) return;
+q.on = true;
+q.t0 = performance.now();
+q.next = q.t0 + POLL;
+for (const s of q.sh) { N.shaderSource.call(gl, s, s.__src); N.compileShader.call(gl, s); }
+for (const f of q.pre) N[f[0]].apply(gl, f[1]);
+N.linkProgram.call(gl, p);
+W.total++;
+W.wait.add(p);
+if (W.playing) W.late++;
+}
+function soon(p) { const t = performance.now(); if (t < p.__lz.next) return false; if (ready(p) || W.playing && t - p.__lz.t0 > LATE) return true; p.__lz.next = t + POLL; return false; }
+function ready(p) { return !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
+function finish(p) {
+const q = p.__lz;
+if (!q) return;
+start(p);
+if (!N.getProgramParameter.call(gl, p, LINK) && !gl.isContextLost()) {
+const e = 'glasync: ' + (N.getProgramInfoLog.call(gl, p) || '') + q.sh.map(s => N.getShaderInfoLog.call(gl, s) || '').join(' ');
+W.errors.push(e.slice(0, 400));
+console.error(e.slice(0, 1200));
+}
+p.__lz = null;
+W.wait.delete(p);
+W.done++;
+const keep = N.getParameter.call(gl, gl.CURRENT_PROGRAM);
+N.useProgram.call(gl, p);
+for (const [name, slot] of q.blocks) {
+const i = N.getUniformBlockIndex.call(gl, p, name);
+if (i !== gl.INVALID_INDEX) N.uniformBlockBinding.call(gl, p, i, slot);
+}
+for (const [l, c] of q.uni) { if (l.real === undefined) l.real = N.getUniformLocation.call(gl, p, l.name); if (l.real) N[c[0]].call(gl, l.real, ...c[1]); }
+const t = p.uniformLocsById;
+if (t) for (const k in t) if (t[k] instanceof Loc) { const l = t[k]; if (l.real === undefined) l.real = N.getUniformLocation.call(gl, p, l.name); t[k] = l.real; }
+if (cur === p) cur = null; else N.useProgram.call(gl, keep);
+for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(gl, s); }
+}
+const lz = p => p && p.__lz;
+P.shaderSource = function (s, t) { s.__src = t; };
+P.compileShader = function (s) { };
+P.getShaderParameter = function (s, n) { return s.__src != null ? (n === 0x8B81 ? true : N.getShaderParameter.call(this, s, n)) : N.getShaderParameter.call(this, s, n); };
+P.attachShader = function (p, s) {
+if (!gl) { gl = this; ext = this.getExtension('KHR_parallel_shader_compile'); }
+(p.__sh = p.__sh || []).push(s);
+return N.attachShader.call(this, p, s);
+};
+P.linkProgram = function (p) {
+W.created++;
+const src = (p.__sh || []).map(s => s.__src || '');
+p.__lz = {sh: p.__sh || [], pre: p.__pre || [], uni: new Map(), blocks: new Map(), on: false, idx: [],
+scene: src.some(t => /#define (BASE_PASS|MODE_RENDER_DEPTH|USE_ADDITIVE_LIGHTING)\b/.test(t)) && src.some(t => t.includes('scene_data_block'))};
+p.__sh = p.__pre = null;
+};
+P.getProgramParameter = function (p, n) {
+const q = lz(p);
+if (!q) return N.getProgramParameter.call(this, p, n);
+if (n === LINK || n === DONE) return true;
+if (n === UNIFORMS) return uniforms(q).length;
+finish(p);
+return N.getProgramParameter.call(this, p, n);
+};
+P.getParameter = function (n) { return n === 0x8B8D && cur !== null ? cur : N.getParameter.call(this, n); };
+for (const n of ['getAttribLocation', 'getActiveAttrib', 'getUniform', 'validateProgram', 'getActiveUniformBlockParameter', 'getActiveUniformBlockName', 'getActiveUniforms', 'getFragDataLocation'])
+if (P[n]) P[n] = (f => function (p, ...a) { if (lz(p)) finish(p); return f.call(this, p, ...a); })(P[n]);
+P.getProgramInfoLog = function (p) { return lz(p) ? '' : N.getProgramInfoLog.call(this, p); };
+P.getActiveUniform = function (p, i) { const q = lz(p); return q ? uniforms(q)[i] : N.getActiveUniform.call(this, p, i); };
+P.getUniformLocation = function (p, name) { return lz(p) ? new Loc(p, name) : N.getUniformLocation.call(this, p, name); };
+P.getUniformBlockIndex = function (p, name) { const q = lz(p); if (!q) return N.getUniformBlockIndex.call(this, p, name); let i = q.idx.indexOf(name); if (i < 0) i = q.idx.push(name) - 1; return i; };
+P.uniformBlockBinding = function (p, i, slot) { const q = lz(p); if (q) q.blocks.set(q.idx[i], slot); else N.uniformBlockBinding.call(this, p, i, slot); };
+for (const n of ['transformFeedbackVaryings', 'bindAttribLocation'])
+P[n] = function (p, ...a) { (p.__pre = p.__pre || []).push([n, [p, ...a]]); };
+P.deleteShader = function (s) { if (s && s.__src != null) { s.__del = true; return; } return N.deleteShader.call(this, s); };
+P.deleteProgram = function (p) {
+const q = lz(p);
+if (q) { W.wait.delete(p); p.__lz = null; for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
+return N.deleteProgram.call(this, p);
+};
+P.useProgram = function (p) {
+if (lz(p)) {
+cur = p;
+hook(true);
+if (p.__lz.on && soon(p)) finish(p);
+return;
+}
+cur = null;
+if (hooked && W.playing) W.rest();
+N.useProgram.call(this, p);
+};
+P.beginTransformFeedback = (f => function (m) { if (cur !== null) { W.blocked++; finish(cur); } return f.call(this, m); })(P.beginTransformFeedback);
+const copy = a => ArrayBuffer.isView(a) ? a.slice() : a;
+for (const n of Object.getOwnPropertyNames(P)) if (/^uniform(\d|Matrix)/.test(n)) {
+const f = N[n] = P[n], vec = n.endsWith('v'), mat = n.startsWith('uniformMatrix');
+H[n] = function (l, a, b, c, d) {
+if (cur !== null) {
+if (!(l instanceof Loc)) return;
+let v;
+if (!vec) v = [a, b, c, d].slice(0, +n[7]);
+else if (mat) v = [a, c === undefined ? copy(b) : b.slice(c, d ? c + d : undefined)];
+else v = [b === undefined ? copy(a) : a.slice(b, c ? b + c : undefined)];
+cur.__lz.uni.set(l, [n, v]);
+return;
+}
+if (l instanceof Loc) { if (l.real === undefined) l.real = N.getUniformLocation.call(this, l.p, l.name); l = l.real; }
+switch (arguments.length) { case 2: return f.call(this, l, a); case 3: return f.call(this, l, a, b); case 4: return f.call(this, l, a, b, c); default: return f.call(this, l, a, b, c, d); }
+};
+}
+for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
+const f = N[n] = P[n];
+H[n] = function (...a) {
+if (cur !== null) {
+const p = cur;
+start(p);
+if ((p.__lz.scene || W.skipAll) && ext) { if (!soon(p)) return; } else W.blocked++;
+finish(p);
+}
+return f.apply(this, a);
+};
+}
+hook(true);
+})();</script><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="HEARTROT"><meta name="application-name" content="HEARTROT"><meta name="apple-mobile-web-app-status-bar-style" content="black"><style>html,body{background:#0c0c0e;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}</style><script>(function(){var n=function(e){e.preventDefault();};["gesturestart","gesturechange","gestureend","dblclick","contextmenu","selectstart"].forEach(function(t){document.addEventListener(t,n,{passive:false});});document.addEventListener("touchmove",function(e){if(e.scale&&e.scale!==1)e.preventDefault();},{passive:false});})();</script><script>(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var L=[];function W(o){var c=o?new C(o):new C();L.push(c);return c;}W.prototype=C.prototype;window.AudioContext=W;if(window.webkitAudioContext)window.webkitAudioContext=W;function wake(){for(var i=0;i<L.length;i++){var c=L[i];if(c.state!=='running'&&c.state!=='closed'){try{c.resume();}catch(e){}}}}['touchend','pointerup','keydown'].forEach(function(t){document.addEventListener(t,wake,{capture:true,passive:true});});document.addEventListener('visibilitychange',function(){if(!document.hidden)wake();});})();</script>
+	<style>
+#cover{position:fixed;inset:0;z-index:9000;background:#0a1016;color:#b9c8c4;font:600 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .35s;pointer-events:none}
+#cover h1{margin:0 0 6px;font-size:34px;letter-spacing:.2em;text-indent:.2em;color:#ecdcc0;font-weight:700}
+#cover .bar{width:min(46vw,340px);height:4px;border-radius:2px;background:#1c2a30;overflow:hidden}
+#cover .bar div{height:100%;width:0;background:#d9a65a;transition:width .3s}
+#turn{position:fixed;left:0;right:0;bottom:12%;z-index:9001;text-align:center;color:#ecdcc0;font:600 17px system-ui,sans-serif;pointer-events:none;display:none}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:block}}
+#status-splash,#status-progress{display:none!important}
+</style></head>
 	<body>
 		<canvas id="canvas">
 			Your browser does not support the canvas tag.
@@ -229,6 +404,18 @@ body {
 			Your browser does not support JavaScript.
 		</noscript>
 
+		<div id="cover"><h1>HEARTROT</h1><div id="cover-text">Loading the game…</div><div class="bar"><div id="cover-bar"></div></div></div>
+		<div id="turn">Rotate your phone to landscape</div>
+		<script>
+(function(){
+	var box=document.getElementById('cover'),bar=document.getElementById('cover-bar'),text=document.getElementById('cover-text'),top=0;
+	function put(p,t){top=Math.max(top,p);bar.style.width=Math.round(top*100)+'%';if(text.textContent!==t)text.textContent=t;}
+	window.coverDownload=function(k){put(.6*Math.min(1,k),'Loading the game… '+Math.round(Math.min(1,k)*100)+' %');};
+	window.coverGone=function(){if(!box)return;var b=box;box=null;b.style.opacity=0;setTimeout(function(){b.remove();},400);};
+	// the game reports 0..1 while it builds the forest and compiles shaders, 2 when it is playable (view/boot.gd)
+	window.hvozdLoad=function(k){if(k>1){var g=window.__glw;if(g){g.playing=true;g.rest();}window.coverGone();return;}put(.6+.4*k,'Preparing the forest…');};
+})();
+		</script>
 		<div id="status">
 			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
 			<progress id="status-progress"></progress>
@@ -237,8 +424,9 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.3df210f.pck","fileSizes":{"index.3df210f.pck":7466408,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.e8a74b6.pck","fileSizes":{"index.e8a74b6.pck":56949216,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
+if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
@@ -276,6 +464,7 @@ const engine = new Engine(GODOT_CONFIG);
 	}
 
 	function displayFailureNotice(err) {
+		window.coverGone();
 		console.error(err);
 		if (err instanceof Error) {
 			setStatusNotice(err.message);
@@ -328,6 +517,7 @@ const engine = new Engine(GODOT_CONFIG);
 		engine.startGame({
 			'onProgress': function (current, total) {
 				if (current > 0 && total > 0) {
+					window.coverDownload(current / total);
 					statusProgress.value = current;
 					statusProgress.max = total;
 				} else {
