@@ -4,29 +4,11 @@
 // no chance to say so; so the game leaves breadcrumbs in localStorage as it runs, and the next load
 // sends the last ones home if the page did not go away cleanly. Script errors are sent as they happen.
 (function () {
-  // SAFE MODE (24 Dec): an iPhone 17 Pro with iOS 27.0.1 lost the graphics about 20 s into loading. After such a loss, or when the
-  // page was killed while loading, the game starts again by itself and gently: 1x pixels, no edge smoothing, one or two shaders at a time.
-  // Kept in localStorage 'arpg_safe' {step 0..2, good, hold}; after `hold` good starts full quality is tried again. Test: ?safe=0|1|2.
-  var Q = location.search, T0 = Date.now(), seen = Date.now(), forced = /[?&]safe=([012])/.exec(Q);
-  var IN_APP = /Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Snapchat/i.test(navigator.userAgent);
-  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
-  var safe = { step: 0, good: 0, hold: 3 };
-  try { var o = JSON.parse(get('arpg_safe') || 'null'); if (o && o.step >= 0) safe = { step: Math.min(2, o.step | 0), good: o.good | 0, hold: Math.max(3, o.hold | 0) }; } catch (e) {}
-  function harder() { if (!safe.step && safe.was) safe.hold = Math.min(48, safe.hold * 2); safe.step = Math.min(2, safe.step + 1); safe.good = 0; safe.was = 0; set('arpg_safe', JSON.stringify(safe)); }
-  try { safe.was = JSON.parse(get('arpg_safe') || '{}').was | 0; } catch (e) {}
-  if (get('arpg_alive') === '1' && get('arpg_stage') === 'load' && !forced) harder();      // killed while loading
-  set('arpg_stage', 'load');
-  var STEP = window.arpgSafe = forced ? +forced[1] : safe.step;
-  if (STEP) try {
-    var gp = WebGL2RenderingContext.prototype, rm = gp.renderbufferStorageMultisample;
-    gp.renderbufferStorageMultisample = function (t, n, f, w, h) { return rm.call(this, t, 0, f, w, h); };
-  } catch (e) {}
   // A phone draws the game at most at twice its CSS size: at 3x an iPhone pushes 2.25x the pixels
   // through every full-screen pass (and the memory for them) for detail nobody sees at arm's length.
   try {
     var real = window.devicePixelRatio || 1;
-    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return Math.min(real, STEP ? 1 : 2); }, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return Math.min(real, 2); }, configurable: true });
   } catch (e) {}
   // the engine's memory (the WebAssembly heap) for the crash report's heartbeat lines
   var wasmMem = null;
@@ -46,13 +28,19 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = 'f333f87';
+  var BUILD = '2baea12';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
+  // the same line again (an engine error in every frame, a failing shader) is only counted: it must not push the useful
+  // crumbs out, and writing 80 lines to storage hundreds of times costs time exactly when the phone has none
+  var seen = {};
   function crumb(t) {
     try {
-      var c = crumbs(); c.push(now() + ' ' + String(t).substr(0, 400));
+      t = String(t).substr(0, 400);
+      var key = t.replace(/[0-9]+/g, '#').substr(0, 90), n = seen[key] = (seen[key] || 0) + 1;
+      if (n > 3) { if (n & (n - 1)) return; t = '(' + n + 'x) ' + t.substr(0, 120); }
+      var c = crumbs(); c.push(now() + ' ' + t);
       if (c.length > 80) c = c.slice(c.length - 80);
       localStorage.setItem('arpg_crumbs', JSON.stringify(c));
     } catch (e) {}
@@ -79,12 +67,10 @@
     localStorage.setItem('arpg_alive', '1');
     localStorage.setItem('arpg_build', BUILD);
   } catch (e) {}
-  crumb('boot ' + BUILD + (STEP ? ' safe ' + STEP : ''));
+  crumb('boot ' + BUILD);
   document.addEventListener('visibilitychange', function () {
     try { localStorage.setItem('arpg_alive', document.hidden ? '0' : '1'); } catch (e) {}
-    seen = Date.now();
     crumb(document.hidden ? 'hidden' : 'visible');
-    if (!document.hidden && lost) again('hidden');
   });
   window.addEventListener('pagehide', function () { try { localStorage.setItem('arpg_alive', '0'); } catch (e) {} });
   window.addEventListener('error', function (e) {
@@ -129,66 +115,7 @@
   }
   document.addEventListener('touchstart', tick, { passive: true, capture: true });
   document.addEventListener('touchend', tick, { passive: true, capture: true });
-  // ---- the graphics are gone: say it calmly, start again by itself, never loop (two tries in three minutes, then a tap)
-  var lost = false, going = false;
-  function note(text, tap) {
-    try {
-      var m = document.getElementById('arpg-note') || document.createElement('div');
-      m.id = 'arpg-note';
-      m.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
-        'background:#0a1016;color:#ecdcc0;font:600 18px/1.5 system-ui,sans-serif;text-align:center;padding:12%;white-space:pre-line';
-      m.textContent = text;
-      if (tap) { m.onclick = m.ontouchend = function () { try { sessionStorage.removeItem('arpg_auto'); } catch (e) {} location.reload(); }; }
-      document.body.appendChild(m);
-    } catch (e) {}
-  }
-  function again(why) {
-    if (going) return;
-    var t = [], kept = true;
-    try { t = JSON.parse(sessionStorage.getItem('arpg_auto') || '[]').filter(function (x) { return Date.now() - x < 180000; }); } catch (e) { kept = false; }
-    if (t.length < 2 && kept) {
-      going = true;
-      t.push(Date.now());
-      try { sessionStorage.setItem('arpg_auto', JSON.stringify(t)); } catch (e) {}
-      note(why === 'hidden' ? 'Waking the forest…' : 'One moment, starting again…\nYour progress is safe.');
-      setTimeout(function () { location.reload(); }, why === 'hidden' ? 150 : 900);
-    } else note('Your browser keeps closing the game\u2019s graphics.\nYour progress is safe. Tap to try again.\n\n' + (IN_APP ? 'It runs best opened in Safari.' : 'Closing other tabs or updating iOS usually helps.'), true);
-  }
-  // capture on window: comes before the engine's own listener, whose alert() must never appear
-  window.addEventListener('webglcontextlost', function (e) {
-    if (!e.target || e.target.id !== 'canvas') return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    if (lost) return;
-    lost = true;
-    var g = window.__glw || {}, away = document.hidden || Date.now() - seen < 3000 && seen - T0 > 3000;
-    crumb('WEBGL CONTEXT LOST');
-    send('error', { message: 'webgl context lost', stage: window.hvozdReady ? 'play' : 'load', s: Math.round((Date.now() - T0) / 1000), away: away, safe: STEP,
-      shaders: [g.run, g.top, g.done, g.created], heap: window.arpgMem(), in_app: IN_APP, portrait: innerHeight > innerWidth });
-    try { localStorage.setItem('arpg_alive', '0'); } catch (x) {}
-    if (!away && !forced) harder();
-    if (!document.hidden) again(away ? 'hidden' : 'lost');
-  }, true);
-  // ready = the game is playable; a minute of play later it counts as a good start
-  var wait = setInterval(function () {
-    if (!window.hvozdReady) return;
-    clearInterval(wait);
-    set('arpg_stage', 'play');
-    crumb('ready ' + Math.round((Date.now() - T0) / 1000) + ' s');
-    var h = document.getElementById('arpg-inapp'); if (h) h.remove();
-    if (STEP) send('safe start', { step: STEP, s: Math.round((Date.now() - T0) / 1000), in_app: IN_APP });
-    setTimeout(function () {
-      if (lost || forced || !safe.step) return;
-      if (++safe.good >= safe.hold) { safe.step = 0; safe.good = 0; safe.was = 1; }
-      set('arpg_safe', JSON.stringify(safe));
-    }, 60000);
-  }, 500);
-  if (IN_APP) document.addEventListener('DOMContentLoaded', function () {
-    var h = document.createElement('div');
-    h.id = 'arpg-inapp';
-    h.style.cssText = 'position:fixed;left:0;right:0;bottom:5%;z-index:9002;text-align:center;color:#b9c8c4;font:500 14px system-ui,sans-serif;pointer-events:none';
-    h.textContent = 'Heartrot runs best in Safari';
-    document.body.appendChild(h);
-  });
+  // a lost graphics context (message, reload, gentle start) is handled by tools/web/guard.js, it reports through arpgReport
 })();
 </script>
 		<meta charset="utf-8">
@@ -284,6 +211,167 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <script>/*glasync*/(() => {
+if (window.__guard || !window.WebGL2RenderingContext) return;
+const KEY = 'heartrot_gpu', WIN = 600000, NEED = 3, GOOD = 60000, now = () => Date.now(), q = new URLSearchParams(location.search);
+let store = true, S = {};
+try { S = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.setItem(KEY + '_t', '1'); localStorage.removeItem(KEY + '_t'); } catch (e) { store = false; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { store = false; } };
+const num = (x, d) => typeof x === 'number' && isFinite(x) ? x : d, lim = x => Math.max(0, Math.min(2, x | 0));
+try { const o = JSON.parse(localStorage.getItem('arpg_safe') || 'null'); if (o) { if (S.s === undefined) S.s = o.step; localStorage.removeItem('arpg_safe'); } } catch (e) {}
+const tidy = () => { S.s = lim(S.s); S.n = num(S.n, NEED); S.g = num(S.g, 0); S.t = (Array.isArray(S.t) ? S.t : []).filter(x => typeof x === 'number' && now() - x < WIN && x <= now()); };
+tidy();
+const pull = () => { if (store) try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if (o && typeof o === 'object') { S = o; tidy(); } } catch (e) {} };
+const mine = k => { if (S[k] && S[k].tab === tab) delete S[k]; };
+let tab = ''; try { tab = sessionStorage.heartrot_tab = sessionStorage.heartrot_tab || Math.random().toString(36).slice(2, 9); } catch (e) {}
+const forced = q.has('safe') ? lim(+q.get('safe')) : -1, ua = navigator.userAgent;
+const inapp = (ua.match(/Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|Bytedance|Snapchat/i) || [''])[0];
+const G = window.__guard = {step: 0, stage: 'download', k: 0, ready: 0, lost: 0, inapp: !!inapp, back: null, over: false, mb: 0, peak: 0};
+const worse = from => { if (S.p) { S.n = Math.min(24, S.n * 2); S.p = 0; } S.s = lim(Math.max(S.s, Math.min(S.s, from) + 1)); S.g = 0; };
+const report = (what, x) => { try { if (window.arpgReport) arpgReport(what, Object.assign({safe: G.step, inapp: G.inapp, land: innerWidth > innerHeight, tries: S.t.length}, x || {})); } catch (e) {} };
+const run = S.run, alive = run && run.tab !== tab && now() - run.at < 7000;
+if (S.back && now() - S.back.at < 120000) G.back = S.back;
+if (run && run.st && !alive && !G.back) {
+const early = run.st === 'load' || run.sec < 60;
+if (early || S.late) { worse(S.s); S.late = 0; } else S.late = 1;
+G.back = {why: 'killed', play: run.st === 'play'};
+report('gpu killed', {stage: run.stage, sec: run.sec, was: run.s, next: S.s});
+}
+if (!G.back && S.hid && S.hid.tab === tab && tab && now() - S.hid.at < 7200000) G.back = {why: 'discarded', play: S.hid.play};
+mine('hid'); delete S.back; if (!alive) delete S.run;
+G.step = forced >= 0 ? forced : S.s;
+if (q.has('back')) {
+G.back = G.back || {why: 'lost', play: q.get('back') === '2'};
+try { const u = new URL(location.href); u.searchParams.delete('back'); u.searchParams.delete('try'); history.replaceState(history.state, '', u.href); } catch (e) {}
+}
+save();
+if (G.step) try {
+const cap = G.step > 1 ? 1.25 : 1.5, real = window.devicePixelRatio || 1;
+if (real > cap) Object.defineProperty(window, 'devicePixelRatio', {get: () => cap, configurable: true});
+} catch (e) {}
+const P = WebGL2RenderingContext.prototype, O = {}, H = {}, size = new Map(), bound = {};
+const BPP = {0x881A: 8, 0x8814: 16, 0x822F: 4, 0x8230: 8, 0x8229: 1, 0x822B: 2, 0x822D: 2, 0x81A5: 2, 0x8051: 3, 0x8CAD: 8};
+let unit = 0, gl = null, total = 0;
+const note = (o, key, n) => { if (!o) return; let r = size.get(o); if (!r) size.set(o, r = {}); total += n - (r[key] || 0); r[key] = n; G.mb = Math.round(total / 1e6); if (G.mb > G.peak) G.peak = G.mb; if (window.__glw) __glw.pump(); };
+const drop = o => { const r = size.get(o); if (r) { for (const k in r) total -= r[k]; size.delete(o); G.mb = Math.round(total / 1e6); } };
+const tex = t => bound[unit + ':' + t], bytes = (f, fmt, w, h) => w * h * (BPP[f] || (fmt === 0x1907 ? 3 : fmt === 0x1903 ? 1 : 4));
+const wrap = (n, f) => { O[n] = P[n]; H[n] = f(P[n]); P[n] = H[n]; };
+const half = (f, at) => function (...a) {
+if (a[0] === 0x0DE1 && G.step > 1) {
+const t = tex(0x0DE1);
+if (t && a[1] === 0) t.__cut = !!t.__mip && a[at] !== undefined && a[at] !== null && Math.max(a[3], a[4]) >= 1024 && Math.min(a[3], a[4]) >= 8;
+if (t && t.__cut) { if (a[1] === 0) return; a[1]--; }
+}
+return f.apply(this, a);
+};
+wrap('activeTexture', f => function (u) { unit = u; f.call(this, u); });
+wrap('bindTexture', f => function (t, x) { bound[unit + ':' + t] = x; f.call(this, t, x); });
+wrap('texParameteri', f => function (t, n, v) { if (n === 0x2801 && t === 0x0DE1) { const x = tex(t); if (x) x.__mip = v >= 0x2700; } f.call(this, t, n, v); });
+wrap('texImage2D', f => { const g = half(f, 8); return function (...a) { g.apply(this, a); if (a.length >= 9) { const t = tex(a[0]); if (!(t && t.__cut && a[1] === 0)) note(t, a[0] + '/' + a[1], bytes(a[2], a[6], a[3], a[4])); } }; });
+wrap('compressedTexImage2D', f => { const g = half(f, 6); return function (...a) { g.apply(this, a); const t = tex(a[0]); if (!(t && t.__cut && a[1] === 0)) note(t, a[0] + '/' + a[1], a[8] || (typeof a[6] === 'number' ? a[6] : a[6] && a[6].byteLength || 0)); }; });
+wrap('deleteTexture', f => function (t) { drop(t); f.call(this, t); });
+wrap('bindBuffer', f => function (t, b) { bound['b' + t] = b; f.call(this, t, b); });
+wrap('bufferData', f => function (...a) { f.apply(this, a); const d = a[1]; note(bound['b' + a[0]], 'b', typeof d === 'number' ? d : !d ? 0 : a[4] ? a[4] * (d.BYTES_PER_ELEMENT || 1) : d.byteLength); });
+wrap('deleteBuffer', f => function (b) { drop(b); f.call(this, b); });
+wrap('bindRenderbuffer', f => function (t, r) { bound.r = r; f.call(this, t, r); });
+wrap('renderbufferStorage', f => function (t, i, w, h) { note(bound.r, 'r', bytes(i, 0, w, h)); f.call(this, t, i, w, h); });
+wrap('renderbufferStorageMultisample', f => function (t, s, i, w, h) { note(bound.r, 'r', bytes(i, 0, w, h) * Math.max(1, s)); f.call(this, t, s, i, w, h); });
+wrap('deleteRenderbuffer', f => function (r) { drop(r); f.call(this, r); });
+const KEEP = ['activeTexture', 'bindTexture', 'texParameteri', 'texImage2D', 'compressedTexImage2D'];
+function unhook() { for (const n in H) if (P[n] === H[n] && !(G.step > 1 && KEEP.includes(n))) P[n] = O[n]; size.clear(); }
+const ctx = HTMLCanvasElement.prototype.getContext;
+let lose = null;
+HTMLCanvasElement.prototype.getContext = function (...a) {
+const g = ctx.apply(this, a);
+if (this.id === 'canvas' && a[0] === 'webgl2') { if (g && !gl) { gl = g; try { lose = g.getExtension('WEBGL_lose_context'); } catch (e) {} } else if (!g) dead('no context'); }
+return g;
+};
+const t0 = performance.now(), sec = () => Math.round((performance.now() - t0) / 1000);
+const mark = () => { if (G.over || leaving || document.hidden) return; pull(); S.run = {st: G.ready ? 'play' : 'load', tab: tab, at: now(), sec: G.ready ? Math.round((performance.now() - G.ready) / 1000) : sec(), stage: G.stage, s: G.step}; save(); };
+G.at = (k, name) => {
+if (G.over) return;
+if (k > 1) { if (!G.ready) ready(); return; }
+if (k >= 0) G.k = k;
+if (name) G.stage = name;
+if (now() - (S.run ? S.run.at : 0) > 400) mark();
+};
+function ready() {
+G.ready = performance.now(); G.stage = where || 'title'; mark(); unhook();
+const h = document.getElementById('hr-foot'); if (h) h.remove();
+const r = document.getElementById('turn'); if (r) { r.style.bottom = 'auto'; r.style.top = '30%'; }
+if (G.back && G.back.why !== 'discarded') report('gpu ok', {why: G.back.why, sec: sec(), mb: G.peak});
+setInterval(mark, 5000);
+let seen = 0, t = performance.now();
+const timer = setInterval(() => {
+const n = performance.now(); if (!document.hidden) seen += Math.min(2000, n - t); t = n;
+if (G.over || seen < GOOD) return;
+clearInterval(timer); pull();
+S.late = 0;
+if (G.step === S.s) { S.g++; if (!S.s) S.p = 0; }
+if (G.step === S.s && S.s && S.g >= S.n) { S.s--; S.g = 0; S.p = 1; }
+save();
+}, 1000);
+}
+let where = '';
+G.play = on => { where = on; if (!G.over && G.ready) G.stage = on; };      // 'forest' | 'city' | 'title', po pokusu už během načítání
+let hidAt = document.hidden ? now() : 0, seenAt = 0, away = 0, leaving = false, waiting = false;
+const say = (text, tap) => {
+let m = document.getElementById('hr-note');
+if (!m) { m = document.createElement('div'); m.id = 'hr-note'; m.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#0a1016;color:#ecdcc0;font:600 17px/1.5 system-ui,sans-serif;text-align:center;padding:28px;white-space:pre-line'; (document.body || document.documentElement).appendChild(m); }
+m.textContent = text;
+if (tap) m.onclick = () => go(true);
+};
+function go(byHand) {
+leaving = true;
+const u = new URL(location.href);
+if (forced >= 0 || !store) { u.searchParams.set('safe', store && forced < 0 ? S.s : lim(G.step + (hidden ? 0 : 1))); u.searchParams.set('back', played ? 2 : 1); u.searchParams.set('try', byHand ? 0 : (+q.get('try') || 0) + 1); }
+if (u.href !== location.href) location.replace(u.href); else location.reload();
+}
+let hidden = false, played = false;
+function dead(why) {
+if (G.over || leaving) return;
+if (document.hidden) { waiting = why; return; }
+G.over = true; G.lost++; pull();
+hidden = !!waiting || away > 1500 && now() - seenAt < 3000;
+played = G.stage === 'forest' || G.stage === 'city';
+const W = window.__glw || {}, tries = store ? S.t.length : +q.get('try') || 0;
+report('gpu lost', {why: why, stage: G.stage, k: G.k, sec: sec(), play: G.ready ? Math.round((performance.now() - G.ready) / 1000) : -1, mb: G.mb, peak: G.peak, fly: W.wait ? W.wait.size : -1, line: W.line ? W.line.size : -1, programs: W.done | 0, hidden: hidden, shown: seenAt ? Math.round((now() - seenAt) / 1000) : -1});
+window.requestAnimationFrame = () => 0;
+mine('run');
+if (!hidden) worse(G.step);
+if (why === 'no context' || tries >= (hidden ? 5 : 2)) {
+S.t = []; S.back = {at: now() + 3600000, why: 'lost', play: played}; save();
+const tip = G.inapp ? (/iPhone|iPad/.test(ua) ? '\nIt runs best in Safari.' : '\nIt runs best in your browser.') : '\nClosing other tabs can help.';
+say((why === 'no context' ? 'The graphics could not start.\nClose the browser completely, then open the game again.' : 'The graphics stopped.' + (store ? '\nYour progress is saved.' : '') + tip) + '\n\nTap to try again', true);
+return;
+}
+S.t.push(now()); S.back = {at: now(), why: hidden ? 'hidden' : 'lost', play: played}; save();
+say('One moment…');
+setTimeout(go, hidden ? 50 : 900);
+}
+G.dead = dead;
+addEventListener('webglcontextlost', e => { if (!gl || e.target !== gl.canvas) return; e.preventDefault(); e.stopImmediatePropagation(); dead('lost'); }, true);
+addEventListener('webglcontextrestored', e => { if (gl && e.target === gl.canvas) e.stopImmediatePropagation(); }, true);
+document.addEventListener('visibilitychange', () => {
+if (leaving) return;                                          // obnovení stránky pošle 'hidden' až po pagehide: není to zahození na pozadí
+pull();
+if (document.hidden) { hidAt = now(); mine('run'); if (!G.over) S.hid = {tab: tab, at: hidAt, play: G.stage === 'forest' || G.stage === 'city'}; save(); return; }
+if (S.hid) { mine('hid'); save(); }
+away = hidAt ? now() - hidAt : 0; seenAt = now();
+if (waiting || gl && gl.isContextLost()) { const w = waiting || 'lost'; waiting = true; dead(w); } else if (G.stage !== 'download') mark();
+});
+addEventListener('pagehide', e => {
+pull(); mine('run'); mine('hid'); save();
+if (e.isTrusted && !e.persisted) { leaving = true; try { if (lose) lose.loseContext(); } catch (x) {} }
+});
+addEventListener('pageshow', e => { if (e.persisted && gl && gl.isContextLost()) { waiting = true; dead('lost'); } });
+const foot = [inapp && (/iPhone|iPad/.test(ua) ? 'Runs best in Safari' : 'Runs best in your browser'), G.step && 'Loading with lighter graphics. This takes a little longer.'].filter(Boolean);
+if (foot.length) addEventListener('DOMContentLoaded', () => {
+const d = document.createElement('div'); d.id = 'hr-foot'; d.textContent = foot.join('\n');
+d.style.cssText = 'position:fixed;left:0;right:0;bottom:5%;z-index:9002;text-align:center;color:#8fa19c;font:500 13px/1.6 system-ui,sans-serif;white-space:pre-line;pointer-events:none';
+document.body.appendChild(d);
+});
+})();
+(() => {
 let box = null, bar = null;
 window.hvozdLoad = k => {
 if (k > 1) { if (window.__glw) { __glw.playing = true; __glw.rest(); } if (box) { const b = box; box = null; b.style.opacity = 0; setTimeout(() => b.remove(), 400); } return; }
@@ -305,13 +393,24 @@ const FNS = ['getParameter', 'shaderSource', 'compileShader', 'getShaderParamete
 'getProgramParameter', 'getProgramInfoLog', 'getActiveUniform', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding',
 'transformFeedbackVaryings', 'bindAttribLocation', 'useProgram', 'deleteProgram'];
 for (const n of FNS) N[n] = P[n];
-const DONE = 0x91B1, LINK = 0x8B82, POLL = 40, LATE = 4000, UNIFORMS = 0x8B86;
-const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), errors: [], run: 0, top: 0, bad: 0, cap: +(/[?&]glcap=(\d+)/.exec(location.search) || [])[1] || [8, 2, 1][window.arpgSafe | 0] || 1,
-busy() { for (const p of [...W.wait]) if (ready(p)) finish(p); return W.wait.size; }};
+const DONE = 0x91B1, LINK = 0x8B82, SAFE = window.__guard ? __guard.step : 0, POLL = SAFE ? 10 : 40, LATE = 4000, UNIFORMS = 0x8B86;
+const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), line: new Set(), errors: [], failed: 0, inRow: 0,
+max: +new URLSearchParams(location.search).get('fly') || [8, 2, 1][SAFE],
+busy() { step(false); return W.wait.size + W.line.size; },
+pump() { if (W.line.size && !busyNow && performance.now() - pumped > (SAFE ? 6 : 25)) step(true); }};
+let pumped = 0, busyNow = false;
+function step(soft) {
+if (!gl || busyNow) return;
+busyNow = true; pumped = performance.now();
+for (const p of [...W.wait]) if (soft ? soon(p) : ready(p)) finish(p);
+for (const p of W.line) { if (W.wait.size >= W.max && !W.force) break; W.line.delete(p); start(p); }
+busyNow = false;
+}
+const tick = setInterval(() => { if (W.playing && !W.line.size) clearInterval(tick); else W.pump(); }, SAFE ? 8 : 30);
 const H = {};
 let hooked = false;
 function hook(on) { if (on !== hooked) { hooked = on; for (const n in H) P[n] = on ? H[n] : N[n]; } }
-W.rest = () => { if (W.playing && W.wait.size === 0 && cur === null) hook(false); };
+W.rest = () => { if (W.playing && W.wait.size === 0 && W.line.size === 0 && cur === null) hook(false); };
 let gl = null, ext = null, cur = null;
 function Loc(p, name) { this.p = p; this.name = name; this.real = undefined; }
 const RU = /\s*uniform[ \t]+(?:(?:highp|mediump|lowp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*(?:\[([^\]]+)\])?[ \t]*[;=]/y;
@@ -328,47 +427,44 @@ if (!o || o.size < n) out.set(m[2], {name: m[3] === undefined ? m[2] : m[2] + '[
 }
 return q.list = [...out.values()];
 }
-const Q = [];
-function start(p, now) {
+function start(p) {
 const q = p.__lz;
-if (!q.on) {
+if (q.on) return;
 q.on = true;
-q.t0 = performance.now();
-q.next = q.t0 + POLL;
-W.wait.add(p);
-if (W.playing) W.late++;
-if (!now) Q.push(p);
-}
-if (now) launch(p); else pump();
-}
-function launch(p) {
-const q = p.__lz;
-if (q.run) return;
-q.run = true;
+W.line.delete(p);
 q.t0 = performance.now();
 q.next = q.t0 + POLL;
 for (const s of q.sh) { N.shaderSource.call(gl, s, s.__src); N.compileShader.call(gl, s); }
 for (const f of q.pre) N[f[0]].apply(gl, f[1]);
 N.linkProgram.call(gl, p);
 W.total++;
-W.top = Math.max(W.top, ++W.run);
+W.wait.add(p);
+if (W.playing) W.late++;
 }
-setInterval(() => { if (!W.playing && gl && W.run) W.busy(); }, 20);
-function pump() { while (Q.length && W.run < W.cap) { const p = Q.shift(); if (p.__lz && !p.__lz.run) launch(p); } }
-function soon(p) { const t = performance.now(); if (t < p.__lz.next) return false; if (ready(p) || W.playing && t - p.__lz.t0 > LATE) return true; p.__lz.next = t + POLL; return false; }
-function ready(p) { return !p.__lz.run ? !ext || W.force || gl.isContextLost() : !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
+function ask(p) { if (p.__lz.on) return true; if (W.force || W.wait.size < W.max) { start(p); return true; } W.line.add(p); if (W.playing) W.pump(); return p.__lz !== null && p.__lz.on; }
+function soon(p) { if (!p.__lz) return true; const t = performance.now(); if (t < p.__lz.next) return false; if (ready(p) || W.playing && t - p.__lz.t0 > LATE) return true; p.__lz.next = t + POLL; return false; }
+function ready(p) { return !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
 function finish(p) {
 const q = p.__lz;
 if (!q) return;
-start(p, true);
-if (!N.getProgramParameter.call(gl, p, LINK) && !gl.isContextLost()) {
-const e = 'glasync: ' + (N.getProgramInfoLog.call(gl, p) || '') + q.sh.map(s => N.getShaderInfoLog.call(gl, s) || '').join(' ');
-if (++W.bad <= 3) { W.errors.push(e.slice(0, 400)); console.error(e.length > 12 ? e.slice(0, 1200) : 'glasync: link failed without a log (GPU gone?) after ' + W.done + ' programs'); }
+start(p);
+if (N.getProgramParameter.call(gl, p, LINK)) W.inRow = 0;
+else if (!gl.isContextLost()) {
+const say = () => ((N.getProgramInfoLog.call(gl, p) || '') + ' ' + q.sh.map(s => N.getShaderInfoLog.call(gl, s) || '').join(' ')).trim();
+let e = say();
+if (!e) {
+for (const s of q.sh) N.compileShader.call(gl, s);
+N.linkProgram.call(gl, p);
+if (N.getProgramParameter.call(gl, p, LINK)) W.retried = (W.retried | 0) + 1; else e = say() || (W.inRow++, 'link failed without a message');
+}
+if (e) {
+W.failed++;
+if (W.errors.length < 5) { W.errors.push(e.slice(0, 400)); console.error('glasync: ' + e.slice(0, 1200) + ' [' + (q.scene ? 'scene' : 'other') + ' shader ' + q.sh.map(s => (s.__src || '').length).join('+') + ', ' + W.done + ' done]'); }
+if (W.inRow === 6 && window.__guard) setTimeout(() => __guard.dead('shaders'), 0);
+}
 }
 p.__lz = null;
 W.wait.delete(p);
-W.run--;
-pump();
 W.done++;
 const keep = N.getParameter.call(gl, gl.CURRENT_PROGRAM);
 N.useProgram.call(gl, p);
@@ -419,7 +515,7 @@ P[n] = function (p, ...a) { (p.__pre = p.__pre || []).push([n, [p, ...a]]); };
 P.deleteShader = function (s) { if (s && s.__src != null) { s.__del = true; return; } return N.deleteShader.call(this, s); };
 P.deleteProgram = function (p) {
 const q = lz(p);
-if (q) { W.wait.delete(p); p.__lz = null; if (q.run) { W.run--; pump(); } for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
+if (q) { W.wait.delete(p); W.line.delete(p); p.__lz = null; for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
 return N.deleteProgram.call(this, p);
 };
 P.useProgram = function (p) {
@@ -456,8 +552,7 @@ const f = N[n] = P[n];
 H[n] = function (...a) {
 if (cur !== null) {
 const p = cur;
-start(p);
-if ((p.__lz.scene || W.skipAll) && ext) { if (!soon(p)) return; } else W.blocked++;
+if ((p.__lz.scene || W.skipAll) && ext) { if (!ask(p) || !soon(p)) return; } else W.blocked++;
 finish(p);
 }
 return f.apply(this, a);
@@ -510,11 +605,11 @@ P.getParameter = function (n) { return n === 0x1F01 ? 'Apple GPU' : g.call(this,
 if(!n)return fetch(s.src,{cache:'reload'}).catch(function(){}).then(function(){location.reload()});
 document.addEventListener('DOMContentLoaded',function(){var e=document.createElement('div');e.id='js-notice';e.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0a1016;color:#ecdcc0;font:600 17px system-ui,sans-serif';document.body.appendChild(e);e.textContent='The game files could not be downloaded. Check your connection and reload the page.'})}</script><script src="index.js?h=33c94cb3175f3333" integrity="sha256-M8lMsxdfMzO4Lio75ejob3eYbwqiBCsWMfY2ek5btro=" onerror="__jsbad(this)"><!--/js--></script>
 		<script>
-const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.f333f87.pck","fileSizes":{"index.f333f87.pck":89193916,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.2baea12.pck","fileSizes":{"index.2baea12.pck":89192668,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
-/*vrstvy*/const P={"pack":"index.f333f87.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":89193916,"sha":"5c7850eccc1520ffd232a04945f821789f5bbe096e756826376214b22b6bd472","layers":[{"f":"index.afada1daf2fdc195.pck","n":668248,"h":"afada1daf2fdc1958c9375445b4737209f3df873f3910fc40a7004d49d0de66f","s":[0,0,112,112,7449616,22055,22167,16372320,30322,52489,16565936,7158,59647,16781568,3440,63087,17196448,34954,98041,52488096,94223,192264,67289760,68693,260957,75471888,8,260965,81626976,8879,269844,83531600,10520,280364,83678464,60763,341127,83740560,11562,352689,83855616,62817,415506,88461632,16635,432141,88948224,43,432184,88948560,36,432220,88956496,51059,483279,89008947,184969]},{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[112,112,2766623,2766736,2797328,149327,2916064,3006944,72550,2988624,3400240,187717,3176352,3727136,92659,3269024,3867184,105866,3374896,4089888,147726,3522624,4253392,3196224,6728096,7471680,1040458]},{"f":"index.fd8018435ec3f7c7.pck","n":5020247,"h":"fd8018435ec3f7c7ce532e426b48dd2f0e0340b12ed66e6e404874056c4a2fef","s":[112,2766736,30591,30703,2946656,60276,90979,3079504,320724,411703,3587968,139156,550859,3819808,47363,598222,3973056,116819,715041,4237616,15766,754471,15736624,13009,797202,15976016,2417,799619,16359056,6767,851928,16726992,11872,863800,16934112,6080,869880,16994608,3072,921132,18459280,13919,1028826,52831920,9934,1038760,52841856,7091,1193806,81881744,132342,1326148,82205536,266266,1592414,83542128,35895,1646901,83644304,31851,1743260,83752128,9828,1753088,83763680,2298,1832156,83918448,2061,1834217,83925392,3115,1837332,84048928,1633606,3470938,85682896,759093,4230031,86606944,2173,4232204,86618512,28517,4260721,86665024,10668,4292252,87680544,12310,4304562,87784080,6325,4310887,87792544,3417,4314304,87803744,14554,4328858,87950464,11159,4340017,87975008,13785,4353802,87998496,35576,4501010,88264112,4439,4505458,88274288,2063,4527361,88313440,15236,4577921,88364416,7713,4585634,88408208,30579,4616213,88452096,9535,4642367,88481584,5752,4660723,88619904,9029,4724071,88697360,25948,4784504,88947840,42,4784744,88948080,88,4784832,88948800,88,4784920,88950896,91,4785011,88951952,91,4785203,88952144,40,4785243,88952720,42,4785387,88952864,37,4785531,88953008,35,4785566,88953888,282,4785848,88954560,41,4785992,88954704,41,4786280,88955280,40,4786424,88955424,46]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,8512144,7224468,7236608,15749648,21261,7287424,15809488,9298,7329376,15826496,5453,7341104,15838416,9741,7355888,15879392,96624,7595952,15978448,10175,7452512,15988624,143430,7629856,16132064,31107,7667344,16194864,58523,7660976,16253392,6365,7732064,16259760,9968,7725872,16269728,6192,7747504,16275920,58699,7813072,16340352,18690,7840848,16365824,6492,7851632,16402656,149178,7806208,16551840,6851,8008432,16558704,7229,8028144,16573104,8509,7831776,16581616,9062,8048464,16590688,16453,7847344,16607152,4288,8068080,16611440,39655,8000816,16651104,7610,8116976,16675168,51814,8064928,16738864,3140,8178944,16742016,39543,8107744,16785008,5565,8113312,16930448,3652,8248064,17048592,3734,7334832,88838576,6259,7350848,88844848,5033]},{"f":"index.a44ca74e36fad2b7.pck","n":1695340,"h":"a44ca74e36fad2b71f913735b0d34e5793c40af259bdad321a56b5e01cd58db9","s":[112,15770912,38565,38677,16163184,31674,70351,16334624,5716,105864,16658720,16437,122301,16990224,4369,126670,17006816,41774,168444,17054656,29222,232300,17231408,9861,242161,17250320,17062,259223,17433440,28065,287288,17563328,12071,299359,17860432,2009,301368,18079264,2160,303528,18235552,8784,312312,18248208,5211,411518,53855664,36557,514312,81509680,82897,597209,81645440,12025,609234,83625264,19038,688945,83786976,21615,710560,83850080,5529,766962,86675696,21083,788045,87379456,152783,940828,88075904,178659,1119487,88268560,5725,1125212,88293664,19761,1144973,88328688,35722,1180695,88497008,16529,1197224,88519072,42240,1239464,88565040,45697,1285161,88628944,57579,1342740,88723312,2253,1344993,88759184,79390,1424383,88849888,21084,1445467,88878832,13743,1459210,88953600,36,1459246,88954896,88,1459390,88955040,89,1459534,88955184,89]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[4466736,15818800,7684,0,57882768,4466735,4516128,62364752,3172148,4514448,88905600,1671,4474432,88907280,40013]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[4229808,15831952,6458,4020064,15848160,31224,0,49654672,2582139,2588176,52237504,250583,2900800,52582320,249598,3203328,52848960,512103,3718752,53372624,301302,4051296,53677152,178502,4236272,53892224,3990540,2582144,62358720,6029,3150400,68784080,44100,3194512,71158896,8801,3715440,88478272,3297]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[0,16790576,139862,171408,16940192,50025,264224,16997680,9126,139872,17052336,2319,325264,17083888,112557,273360,17241280,9040,299504,17267392,702,495024,17268096,140278,300208,17408384,25048,464624,17461520,30394,635312,17491920,7644,683312,17499568,63753,654848,17575408,19593,1168432,17595008,5404,674448,17600416,8861,747072,17609280,251139,1000240,17862448,31490,1193504,17893952,50375,1031744,17944336,134922,1422384,18081424,151640,1173840,18233072,2473,1185088,18244336,3860,1716784,18253424,40793,1243888,18294224,165042,1766800,18473200,2610362,4302176,21083568,55480,4377162,21139056,4003964,1574032,52236816,674,1666784,53361072,11549,1678336,53673936,3202,1757584,62349504,9212]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,25143024,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,33221728,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,41448192,8206470]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,65536912,1752836,1765872,67358464,1425610,3205344,68828192,2330694,5543904,71167712,2739590,5536048,88870976,7845,1752848,88892576,13021]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,73907312,1564565,1564592,75471904,6037761,7683232,81592592,34377,7726432,81635856,9581,7747920,81657472,224258,7972192,82014096,191430,8163632,82471808,78035]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,82549856,981734,1025744,83578032,47221,1086176,83676160,2289,1143376,83739232,1319,1157744,83761968,1701,1159456,83765984,20985,1201728,83808592,41480,1304720,83920512,4873,1309600,83928512,120402,1430016,85682544,337,1430368,86442000,164938,1596784,86609120,9388,1606176,86647040,17973,1654688,86696784,682667,2337360,87532240,148298,2485664,87692864,20770,1359584,87713648,70212,2506434,87783872,200,2506642,87790416,2125,2508770,87795968,7774,2516546,87818304,132158,2658274,87961632,13373,2671650,87988800,9682,2683330,88034080,41824,2845634,88254576,9527,2861538,88276352,17300,2878850,88372144,36059,2944578,88438800,13289,2992514,88487344,9653,3005986,88513552,5506,3011506,88561312,3727,3015234,88610752,9137,3078674,88686528,10825,3118466,88725568,33609,3190594,88947296,289,3194386,88947600,43,3194338,88947648,42,3191042,88947696,138,3191186,88947888,182,3191378,88948176,42,3191426,88948272,280,3191714,88948608,180,3191906,88948896,1572,3193890,88950480,249,3193490,88950736,148,3193650,88950992,231,3194146,88951232,140,3194674,88951376,563,3195250,88952048,84,3195346,88952192,518,3195874,88952768,90,3195970,88952912,90,3196066,88953056,536,3196610,88953648,235,3196850,88954176,378,3197234,88954608,41,3194290,88954656,44,3197330,88954752,135,3197474,88954992,40,3197522,88955136,36,3197570,88955328,86,3197666,88955472,570,3190898,88956048,138,3197282,88956192,41,3194626,88956240,40,3194578,88956288,44,3194530,88956336,48,3194482,88956384,39,3194434,88956432,41,3198242,88956480,8,3243698,89007568,1379]}]};
+/*vrstvy*/const P={"pack":"index.2baea12.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":89192668,"sha":"2c7f9958bbcdbb3d72e4e5bb1bc7b73e0ced85144576425c63314d93cf3d8978","layers":[{"f":"index.e6d94183d3e86463.pck","n":1518102,"h":"e6d94183d3e8646330bdb9c42f0d1d9e516ec0ad35ee7471b8f4345de3f29bc0","s":[0,0,112,112,15736624,13049,13161,15770944,38565,51726,16163216,31674,83400,16334656,5716,89116,16658752,16437,105553,16990256,4369,109922,17006848,41774,151696,17054688,29222,180918,17196480,47273,228191,17252800,17062,245253,17435920,28067,273320,17565808,12071,285391,17862912,2009,287400,18081744,2160,289560,18238032,8784,298344,18250688,5211,303555,18461760,13944,317499,52490608,94818,412317,52835040,9980,422297,53858832,36557,458854,75475056,8,458862,81512848,82591,541453,81648288,12025,553478,83628112,19038,572516,83789824,21615,594131,83852928,5529,599660,86678544,31284,630944,87382432,152783,783727,87806720,6522,790249,88078768,173897,964146,88266656,8214,972360,88292192,19761,992121,88327216,35722,1027843,88460160,16667,1044510,88495568,16529,1061039,88517632,42272,1103311,88563632,45697,1149008,88627536,57579,1206587,88721904,2380,1208967,88726272,9536,1218503,88757936,79390,1297893,88848640,21084,1318977,88877584,13743,1332720,88952352,36,1332756,88953648,88,1332900,88953792,89,1333044,88953936,89,1333133,89007699,184969]},{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[112,112,2766623,2766736,2797328,149327,2916064,3006944,72550,2988624,3400240,187717,3176352,3727136,92659,3269024,3867184,105866,3374896,4089888,147726,3522624,4253392,3196224,6728096,7471680,1040458]},{"f":"index.fd8018435ec3f7c7.pck","n":5020247,"h":"fd8018435ec3f7c7ce532e426b48dd2f0e0340b12ed66e6e404874056c4a2fef","s":[112,2766736,30591,30703,2946656,60276,90979,3079504,320724,411703,3587968,139156,550859,3819808,47363,598222,3973056,116819,715041,4237616,15766,797202,15976048,2417,799619,16359088,6767,851928,16727024,11872,863800,16934144,6080,869880,16994640,3072,1038760,52845024,7091,1193806,81884592,132342,1326148,82208384,266266,1592414,83544976,35895,1646901,83647152,31851,1743260,83754976,9828,1753088,83766528,2298,1832156,83921296,2061,1834217,83928240,3115,1837332,84051776,1633606,3470938,85685744,759093,4230031,86609792,2173,4232204,86621360,28517,4260721,86667872,10668,4292252,87683520,12310,4304562,87787056,6325,4310887,87795520,3417,4320944,87813248,7914,4328858,87953328,11159,4340017,87977872,13785,4353802,88001360,35576,4501010,88262208,4439,4527361,88311968,15236,4577921,88362944,7713,4585634,88406736,30579,4616213,88450624,9535,4642367,88480144,5752,4660723,88618496,9029,4724071,88695952,25948,4784504,88946592,42,4784744,88946832,88,4784832,88947552,88,4784920,88949648,91,4785011,88950704,91,4785203,88950896,40,4785243,88951472,42,4785387,88951616,37,4785531,88951760,35,4785566,88952640,282,4785848,88953312,41,4785992,88953456,41,4786280,88954032,40,4786424,88954176,46]},{"f":"index.afada1daf2fdc195.pck","n":668248,"h":"afada1daf2fdc1958c9375445b4737209f3df873f3910fc40a7004d49d0de66f","s":[112,7449616,22055,22167,16372352,30322,52489,16565968,7158,59647,16781600,3440,192264,67292928,68693,260965,81629824,8879,269844,83534448,10520,280364,83681312,60763,341127,83743408,11562,352689,83858464,62817,432141,88946976,43,432184,88947312,36,432220,88955248,51059]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,8512144,7224468,7236608,15749680,21261,7287424,15809520,9298,7329376,15826528,5453,7341104,15838448,9741,7355888,15879424,96624,7595952,15978480,10175,7452512,15988656,143430,7629856,16132096,31107,7667344,16194896,58523,7660976,16253424,6365,7732064,16259792,9968,7725872,16269760,6192,7747504,16275952,58699,7813072,16340384,18690,7840848,16365856,6492,7851632,16402688,149178,7806208,16551872,6851,8008432,16558736,7229,8028144,16573136,8509,7831776,16581648,9062,8048464,16590720,16453,7847344,16607184,4288,8068080,16611472,39655,8000816,16651136,7610,8116976,16675200,51814,8064928,16738896,3140,8178944,16742048,39543,8107744,16785040,5565,8113312,16930480,3652,8248064,17048624,3734,7334832,88837328,6259,7350848,88843600,5033]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[4466736,15818832,7684,0,57885936,4466735,4516128,62367920,3172148,4514448,88904352,1671,4474432,88906032,40013]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[4229808,15831984,6458,4020064,15848192,31224,0,49657184,2582139,2588176,52240016,250583,2900800,52585440,249598,3203328,52852128,512103,3718752,53375792,301302,4051296,53680320,178502,4236272,53895392,3990540,2582144,62361888,6029,3150400,68787248,44100,3194512,71162064,8801,3715440,88476832,3297]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[0,16790608,139862,171408,16940224,50025,264224,16997712,9126,139872,17052368,2319,325264,17083920,112557,273360,17243760,9040,299504,17269872,702,495024,17270576,140278,300208,17410864,25048,464624,17464000,30394,635312,17494400,7644,683312,17502048,63753,654848,17577888,19593,1168432,17597488,5404,674448,17602896,8861,747072,17611760,251139,1000240,17864928,31490,1193504,17896432,50375,1031744,17946816,134922,1422384,18083904,151640,1173840,18235552,2473,1185088,18246816,3860,1716784,18255904,40793,1243888,18296704,165042,1766800,18475712,2610362,4302176,21086080,55480,4377162,21141568,4003964,1574032,52239328,674,1666784,53364240,11549,1678336,53677104,3202,1757584,62352672,9212]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,25145536,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,33224240,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,41450704,8206470]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,65540080,1752836,1765872,67361632,1425610,3205344,68831360,2330694,5543904,71170880,2739590,5536048,88869728,7845,1752848,88891328,13021]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,73910480,1564565,1564592,75475072,6037761,7683232,81595440,34377,7726432,81638704,9581,7747920,81660320,224258,7972192,82016944,191430,8163632,82474656,78035]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,82552704,981734,1025744,83580880,47221,1086176,83679008,2289,1143376,83742080,1319,1157744,83764816,1701,1159456,83768832,20985,1201728,83811440,41480,1304720,83923360,4873,1309600,83931360,120402,1430016,85685392,337,1430368,86444848,164938,1596784,86611968,9388,1606176,86649888,17973,1664768,86709840,672587,2337360,87535216,148298,2485664,87695840,20770,1359584,87716624,70212,2506434,87786848,200,2506642,87793392,2125,2508770,87798944,7774,2516546,87821168,132158,2658274,87964496,13373,2671650,87991664,9682,2683330,88036944,41824,2845634,88252672,9527,2861538,88274880,17300,2878850,88370672,36059,2944578,88437328,13289,2992514,88485904,9653,3005986,88512112,5506,3011506,88559904,3727,3015234,88609344,9137,3078674,88685120,10825,3118466,88724288,1984,3129954,88735808,22121,3190594,88946048,289,3194386,88946352,43,3194338,88946400,42,3191042,88946448,138,3191186,88946640,182,3191378,88946928,42,3191426,88947024,280,3191714,88947360,180,3191906,88947648,1572,3193890,88949232,249,3193490,88949488,148,3193650,88949744,231,3194146,88949984,140,3194674,88950128,563,3195250,88950800,84,3195346,88950944,518,3195874,88951520,90,3195970,88951664,90,3196066,88951808,536,3196610,88952400,235,3196850,88952928,378,3197234,88953360,41,3194290,88953408,44,3197330,88953504,135,3197474,88953744,40,3197522,88953888,36,3197570,88954080,86,3197666,88954224,570,3190898,88954800,138,3197282,88954944,41,3194626,88954992,40,3194578,88955040,44,3194530,88955088,48,3194482,88955136,39,3194434,88955184,41,3198242,88955232,8,3243698,89006320,1379]}]};
 // Pack layers (vrstvy.py): builds the exact tested index.pck in memory. Kept layers come from the browser cache.
 (() => {
 const NAME = 'heartrot-layers', cs = globalThis.crypto && crypto.subtle, base = location.pathname.replace(/[^/]*$/, '');
