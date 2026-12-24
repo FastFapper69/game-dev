@@ -4,11 +4,29 @@
 // no chance to say so; so the game leaves breadcrumbs in localStorage as it runs, and the next load
 // sends the last ones home if the page did not go away cleanly. Script errors are sent as they happen.
 (function () {
+  // SAFE MODE (24 Dec): an iPhone 17 Pro with iOS 27.0.1 lost the graphics about 20 s into loading. After such a loss, or when the
+  // page was killed while loading, the game starts again by itself and gently: 1x pixels, no edge smoothing, one or two shaders at a time.
+  // Kept in localStorage 'arpg_safe' {step 0..2, good, hold}; after `hold` good starts full quality is tried again. Test: ?safe=0|1|2.
+  var Q = location.search, T0 = Date.now(), seen = Date.now(), forced = /[?&]safe=([012])/.exec(Q);
+  var IN_APP = /Instagram|FBAN|FBAV|FB_IAB|musical_ly|BytedanceWebview|TikTok|Snapchat/i.test(navigator.userAgent);
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
+  var safe = { step: 0, good: 0, hold: 3 };
+  try { var o = JSON.parse(get('arpg_safe') || 'null'); if (o && o.step >= 0) safe = { step: Math.min(2, o.step | 0), good: o.good | 0, hold: Math.max(3, o.hold | 0) }; } catch (e) {}
+  function harder() { if (!safe.step && safe.was) safe.hold = Math.min(48, safe.hold * 2); safe.step = Math.min(2, safe.step + 1); safe.good = 0; safe.was = 0; set('arpg_safe', JSON.stringify(safe)); }
+  try { safe.was = JSON.parse(get('arpg_safe') || '{}').was | 0; } catch (e) {}
+  if (get('arpg_alive') === '1' && get('arpg_stage') === 'load' && !forced) harder();      // killed while loading
+  set('arpg_stage', 'load');
+  var STEP = window.arpgSafe = forced ? +forced[1] : safe.step;
+  if (STEP) try {
+    var gp = WebGL2RenderingContext.prototype, rm = gp.renderbufferStorageMultisample;
+    gp.renderbufferStorageMultisample = function (t, n, f, w, h) { return rm.call(this, t, 0, f, w, h); };
+  } catch (e) {}
   // A phone draws the game at most at twice its CSS size: at 3x an iPhone pushes 2.25x the pixels
   // through every full-screen pass (and the memory for them) for detail nobody sees at arm's length.
   try {
     var real = window.devicePixelRatio || 1;
-    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return Math.min(real, 2); }, configurable: true });
+    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return Math.min(real, STEP ? 1 : 2); }, configurable: true });
   } catch (e) {}
   // the engine's memory (the WebAssembly heap) for the crash report's heartbeat lines
   var wasmMem = null;
@@ -28,7 +46,7 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = 'f651c39';
+  var BUILD = '8bc0d36';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
@@ -61,10 +79,12 @@
     localStorage.setItem('arpg_alive', '1');
     localStorage.setItem('arpg_build', BUILD);
   } catch (e) {}
-  crumb('boot ' + BUILD);
+  crumb('boot ' + BUILD + (STEP ? ' safe ' + STEP : ''));
   document.addEventListener('visibilitychange', function () {
     try { localStorage.setItem('arpg_alive', document.hidden ? '0' : '1'); } catch (e) {}
+    seen = Date.now();
     crumb(document.hidden ? 'hidden' : 'visible');
+    if (!document.hidden && lost) again('hidden');
   });
   window.addEventListener('pagehide', function () { try { localStorage.setItem('arpg_alive', '0'); } catch (e) {} });
   window.addEventListener('error', function (e) {
@@ -109,21 +129,65 @@
   }
   document.addEventListener('touchstart', tick, { passive: true, capture: true });
   document.addEventListener('touchend', tick, { passive: true, capture: true });
-  window.addEventListener('load', function () {
-    var cv = document.getElementById('canvas');
-    if (cv) cv.addEventListener('webglcontextlost', function () {
-      crumb('WEBGL CONTEXT LOST'); send('error', { message: 'webgl context lost' });
-      // look pass 4: hráč nesmí zůstat u černého plátna - zpráva přes hru, klepnutí = znovu načíst
-      try {
-        var m = document.createElement('div');
-        m.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
-          'background:rgba(8,10,12,.92);color:#f2e6d0;font:600 22px sans-serif;text-align:center;padding:24px';
-        m.textContent = 'The game lost its graphics. Tap to reload - banked Timber is safe.';
-        m.addEventListener('click', function () { location.reload(); });
-        m.addEventListener('touchend', function () { location.reload(); });
-        document.body.appendChild(m);
-      } catch (e) {}
-    });
+  // ---- the graphics are gone: say it calmly, start again by itself, never loop (two tries in three minutes, then a tap)
+  var lost = false, going = false;
+  function note(text, tap) {
+    try {
+      var m = document.getElementById('arpg-note') || document.createElement('div');
+      m.id = 'arpg-note';
+      m.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;' +
+        'background:#0a1016;color:#ecdcc0;font:600 18px/1.5 system-ui,sans-serif;text-align:center;padding:12%;white-space:pre-line';
+      m.textContent = text;
+      if (tap) { m.onclick = m.ontouchend = function () { try { sessionStorage.removeItem('arpg_auto'); } catch (e) {} location.reload(); }; }
+      document.body.appendChild(m);
+    } catch (e) {}
+  }
+  function again(why) {
+    if (going) return;
+    var t = [], kept = true;
+    try { t = JSON.parse(sessionStorage.getItem('arpg_auto') || '[]').filter(function (x) { return Date.now() - x < 180000; }); } catch (e) { kept = false; }
+    if (t.length < 2 && kept) {
+      going = true;
+      t.push(Date.now());
+      try { sessionStorage.setItem('arpg_auto', JSON.stringify(t)); } catch (e) {}
+      note(why === 'hidden' ? 'Waking the forest…' : 'One moment, starting again…\nYour progress is safe.');
+      setTimeout(function () { location.reload(); }, why === 'hidden' ? 150 : 900);
+    } else note('Your browser keeps closing the game\u2019s graphics.\nYour progress is safe. Tap to try again.\n\n' + (IN_APP ? 'It runs best opened in Safari.' : 'Closing other tabs or updating iOS usually helps.'), true);
+  }
+  // capture on window: comes before the engine's own listener, whose alert() must never appear
+  window.addEventListener('webglcontextlost', function (e) {
+    if (!e.target || e.target.id !== 'canvas') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (lost) return;
+    lost = true;
+    var g = window.__glw || {}, away = document.hidden || Date.now() - seen < 3000 && seen - T0 > 3000;
+    crumb('WEBGL CONTEXT LOST');
+    send('error', { message: 'webgl context lost', stage: window.hvozdReady ? 'play' : 'load', s: Math.round((Date.now() - T0) / 1000), away: away, safe: STEP,
+      shaders: [g.run, g.top, g.done, g.created], heap: window.arpgMem(), in_app: IN_APP, portrait: innerHeight > innerWidth });
+    try { localStorage.setItem('arpg_alive', '0'); } catch (x) {}
+    if (!away && !forced) harder();
+    if (!document.hidden) again(away ? 'hidden' : 'lost');
+  }, true);
+  // ready = the game is playable; a minute of play later it counts as a good start
+  var wait = setInterval(function () {
+    if (!window.hvozdReady) return;
+    clearInterval(wait);
+    set('arpg_stage', 'play');
+    crumb('ready ' + Math.round((Date.now() - T0) / 1000) + ' s');
+    var h = document.getElementById('arpg-inapp'); if (h) h.remove();
+    if (STEP) send('safe start', { step: STEP, s: Math.round((Date.now() - T0) / 1000), in_app: IN_APP });
+    setTimeout(function () {
+      if (lost || forced || !safe.step) return;
+      if (++safe.good >= safe.hold) { safe.step = 0; safe.good = 0; safe.was = 1; }
+      set('arpg_safe', JSON.stringify(safe));
+    }, 60000);
+  }, 500);
+  if (IN_APP) document.addEventListener('DOMContentLoaded', function () {
+    var h = document.createElement('div');
+    h.id = 'arpg-inapp';
+    h.style.cssText = 'position:fixed;left:0;right:0;bottom:5%;z-index:9002;text-align:center;color:#b9c8c4;font:500 14px system-ui,sans-serif;pointer-events:none';
+    h.textContent = 'Heartrot runs best in Safari';
+    document.body.appendChild(h);
   });
 })();
 </script>
@@ -242,7 +306,7 @@ const FNS = ['getParameter', 'shaderSource', 'compileShader', 'getShaderParamete
 'transformFeedbackVaryings', 'bindAttribLocation', 'useProgram', 'deleteProgram'];
 for (const n of FNS) N[n] = P[n];
 const DONE = 0x91B1, LINK = 0x8B82, POLL = 40, LATE = 4000, UNIFORMS = 0x8B86;
-const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), errors: [],
+const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), errors: [], run: 0, top: 0, bad: 0, cap: +(/[?&]glcap=(\d+)/.exec(location.search) || [])[1] || [8, 2, 1][window.arpgSafe | 0] || 1,
 busy() { for (const p of [...W.wait]) if (ready(p)) finish(p); return W.wait.size; }};
 const H = {};
 let hooked = false;
@@ -264,32 +328,47 @@ if (!o || o.size < n) out.set(m[2], {name: m[3] === undefined ? m[2] : m[2] + '[
 }
 return q.list = [...out.values()];
 }
-function start(p) {
+const Q = [];
+function start(p, now) {
 const q = p.__lz;
-if (q.on) return;
+if (!q.on) {
 q.on = true;
+q.t0 = performance.now();
+q.next = q.t0 + POLL;
+W.wait.add(p);
+if (W.playing) W.late++;
+if (!now) Q.push(p);
+}
+if (now) launch(p); else pump();
+}
+function launch(p) {
+const q = p.__lz;
+if (q.run) return;
+q.run = true;
 q.t0 = performance.now();
 q.next = q.t0 + POLL;
 for (const s of q.sh) { N.shaderSource.call(gl, s, s.__src); N.compileShader.call(gl, s); }
 for (const f of q.pre) N[f[0]].apply(gl, f[1]);
 N.linkProgram.call(gl, p);
 W.total++;
-W.wait.add(p);
-if (W.playing) W.late++;
+W.top = Math.max(W.top, ++W.run);
 }
+setInterval(() => { if (!W.playing && gl && W.run) W.busy(); }, 20);
+function pump() { while (Q.length && W.run < W.cap) { const p = Q.shift(); if (p.__lz && !p.__lz.run) launch(p); } }
 function soon(p) { const t = performance.now(); if (t < p.__lz.next) return false; if (ready(p) || W.playing && t - p.__lz.t0 > LATE) return true; p.__lz.next = t + POLL; return false; }
-function ready(p) { return !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
+function ready(p) { return !p.__lz.run ? !ext || W.force || gl.isContextLost() : !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
 function finish(p) {
 const q = p.__lz;
 if (!q) return;
-start(p);
+start(p, true);
 if (!N.getProgramParameter.call(gl, p, LINK) && !gl.isContextLost()) {
 const e = 'glasync: ' + (N.getProgramInfoLog.call(gl, p) || '') + q.sh.map(s => N.getShaderInfoLog.call(gl, s) || '').join(' ');
-W.errors.push(e.slice(0, 400));
-console.error(e.slice(0, 1200));
+if (++W.bad <= 3) { W.errors.push(e.slice(0, 400)); console.error(e.length > 12 ? e.slice(0, 1200) : 'glasync: link failed without a log (GPU gone?) after ' + W.done + ' programs'); }
 }
 p.__lz = null;
 W.wait.delete(p);
+W.run--;
+pump();
 W.done++;
 const keep = N.getParameter.call(gl, gl.CURRENT_PROGRAM);
 N.useProgram.call(gl, p);
@@ -340,7 +419,7 @@ P[n] = function (p, ...a) { (p.__pre = p.__pre || []).push([n, [p, ...a]]); };
 P.deleteShader = function (s) { if (s && s.__src != null) { s.__del = true; return; } return N.deleteShader.call(this, s); };
 P.deleteProgram = function (p) {
 const q = lz(p);
-if (q) { W.wait.delete(p); p.__lz = null; for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
+if (q) { W.wait.delete(p); p.__lz = null; if (q.run) { W.run--; pump(); } for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
 return N.deleteProgram.call(this, p);
 };
 P.useProgram = function (p) {
@@ -431,11 +510,11 @@ P.getParameter = function (n) { return n === 0x1F01 ? 'Apple GPU' : g.call(this,
 if(!n)return fetch(s.src,{cache:'reload'}).catch(function(){}).then(function(){location.reload()});
 document.addEventListener('DOMContentLoaded',function(){var e=document.createElement('div');e.id='js-notice';e.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0a1016;color:#ecdcc0;font:600 17px system-ui,sans-serif';document.body.appendChild(e);e.textContent='The game files could not be downloaded. Check your connection and reload the page.'})}</script><script src="index.js?h=33c94cb3175f3333" integrity="sha256-M8lMsxdfMzO4Lio75ejob3eYbwqiBCsWMfY2ek5btro=" onerror="__jsbad(this)"><!--/js--></script>
 		<script>
-const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.f651c39.pck","fileSizes":{"index.f651c39.pck":89178536,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.8bc0d36.pck","fileSizes":{"index.8bc0d36.pck":89178536,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
-/*vrstvy*/const P={"pack":"index.f651c39.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":89178536,"sha":"4faef4b4496f5a1775a50992d907acf2e55a6dd863c76bf9aea53ade840c4e52","layers":[{"f":"index.a44ca74e36fad2b7.pck","n":1695340,"h":"a44ca74e36fad2b71f913735b0d34e5793c40af259bdad321a56b5e01cd58db9","s":[0,0,112,112,15772512,38565,38677,16168784,31674,70351,16340224,5716,76067,16377920,29797,105864,16656624,16437,122301,16934656,4369,126670,16992144,41774,168444,17049120,73717,242161,17244448,17062,259223,17427568,28065,287288,17493696,12071,299359,17854560,2009,301368,18023008,2160,303528,18078032,8784,312312,18242336,5211,317523,18468016,93995,411518,53369744,36557,448075,62358656,66229,514304,75497872,8,514312,81535664,82897,597209,81671360,12025,609234,83651024,19038,628272,83704224,60673,688945,83811312,21615,710560,83874416,56402,766962,86699296,21083,788045,87403056,152783,940828,88099504,178659,1119487,88292160,5725,1125212,88317264,19761,1144973,88352288,35722,1180695,88523744,16529,1197224,88545808,42240,1239464,88591776,45697,1285161,88655680,57579,1342740,88750048,2253,1344993,88785920,79390,1424383,88876624,21084,1445467,88905568,13743,1459210,88938640,36,1459246,88939936,88,1459390,88940080,89,1459534,88940224,89,1459623,88941440,50992,1510615,88993811,184725]},{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[112,112,2766623,2766736,2797328,149327,2916064,3006944,72550,2988624,3400240,187717,3176352,3727136,92659,3269024,3867184,105866,3374896,4089888,147726,3522624,4253392,3196224,6728096,7473280,1040458]},{"f":"index.fd8018435ec3f7c7.pck","n":5020247,"h":"fd8018435ec3f7c7ce532e426b48dd2f0e0340b12ed66e6e404874056c4a2fef","s":[112,2766736,30591,30703,2946656,60276,90979,3079504,320724,411703,3587968,139156,550859,3819808,47363,598222,3973056,116819,715041,4237616,15766,730807,7449616,23664,754471,15738224,13009,797202,15981616,2417,799619,16364656,6767,851928,16673072,11872,863800,16788704,6080,869880,16939040,3072,921132,18412608,13919,1028826,52325632,9934,1038760,52586160,7091,1193806,81907664,132342,1326148,82231456,266266,1592414,83567888,35895,1646901,83670064,31851,1737660,83770864,15428,1753088,83788016,2298,1832156,83942048,2061,1834217,83948992,3115,1837332,84072528,1633606,3470938,85706496,759093,4230031,86630544,2173,4232204,86642112,28517,4260721,86688624,10668,4292252,87704144,12310,4304562,87807680,6325,4310887,87816144,3417,4314304,87827344,14554,4328858,87974064,11159,4340017,87998608,13785,4353802,88022096,35576,4501010,88287712,4439,4505458,88297888,2063,4527361,88337040,15236,4577921,88388016,7713,4585634,88431808,30579,4616213,88475696,26154,4642367,88508320,5752,4660723,88646640,9029,4724071,88724096,25948,4784504,88932928,42,4784744,88933168,88,4784832,88933792,88,4784920,88935888,91,4785011,88936992,91,4785203,88937184,40,4785243,88937760,42,4785387,88937904,37,4785531,88938048,35,4785566,88938928,282,4785848,88939600,41,4785992,88939744,41,4786280,88940320,40,4786424,88940464,46]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,8513744,7224468,7236608,15751248,21261,7287424,15811088,9298,7329376,15822080,5453,7341104,15867552,9741,7355888,15884992,96624,7595952,15984048,10175,7452512,15994224,143430,7629856,16137664,31107,7667344,16200464,58523,7660976,16258992,6365,7732064,16265360,9968,7725872,16275328,6192,7747504,16281520,58699,7813072,16345952,18690,7840848,16371424,6492,7851632,16407728,149178,7806208,16556912,6851,8008432,16563776,7229,7831776,16571008,9062,8028144,16580080,8509,7847344,16588592,4288,8048464,16592880,16453,8000816,16609344,7610,8068080,16616960,39655,8116976,16684944,51814,8064928,16736768,3140,8107744,16739920,5565,8178944,16745488,39543,8113312,16785040,3652,8248064,17043056,3734,7334832,88865312,6259,7350848,88871584,5033]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[4514448,15820400,1671,4474432,15827536,40013,4466736,15877296,7684,0,57885888,4466735,4516128,62469008,3172148]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[0,16794784,139862,171408,16942112,50025,264224,17033920,9126,139872,17046800,2319,325264,17122848,112557,273360,17235408,9040,299504,17261520,25752,495024,17287280,140278,464624,17455648,30394,635312,17486048,7644,654848,17505776,7248,683312,17513024,63753,662096,17576784,21213,1168432,17598000,5404,747072,17603408,251139,1000240,17856576,166426,1193504,18025168,50375,1173840,18075552,2473,1422384,18086816,151640,1185088,18238464,3860,1243888,18247552,165042,1716784,18426528,40793,1574032,18467328,674,1766800,18562016,2610362,4302176,21172384,55480,4377162,21227872,4003964,1666784,52842864,14754,1757584,53707616,7214,1764800,53893344,1996]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,25231840,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,33310544,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,41537008,8206470]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[0,49743488,2582139,2588176,52335568,250583,2900800,52593264,249598,3203328,52857632,512103,3718752,53406304,301302,4051296,53714832,178502,4236272,53895344,3990540,2582144,62352624,6029,3150400,62424896,44100,3194512,67394016,8801,3715440,68828448,3297,4020064,71162464,31224,4229808,88501856,6458]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,65641168,1752836,1765872,67402832,1425610,3205344,68831760,2330694,5543904,71193696,2739590,5536048,88897712,7845,1752848,88919312,13021]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,73933296,1564565,1564592,75497888,6037761,7683232,81618576,52781,7747920,81683392,224258,7972192,82040016,191430,8163632,82497728,78035]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,82575776,992103,1025744,83603792,47221,1086176,83701920,2289,1143376,83764912,5942,1157744,83786304,1701,1159456,83790320,20985,1201728,83832928,41480,1293504,83930832,11212,1304720,83944112,4873,1309600,83952112,120402,1430016,85706144,337,1430368,86465600,164938,1596784,86632720,9388,1606176,86670640,17973,1654688,86720384,682667,2337360,87555840,148298,2485664,87716464,20770,1359584,87737248,70212,2506434,87807472,200,2506642,87814016,2125,2508770,87819568,7774,2516546,87841904,132158,2658274,87985232,13373,2671650,88012400,9682,2683330,88057680,41824,2845634,88278176,9527,2861538,88299952,17300,2878850,88395744,36059,2944578,88462400,13289,2992514,88514080,9653,3005986,88540288,5506,3011506,88588048,3727,3015234,88637488,9137,3078674,88713264,10825,3118466,88752304,33609,3190594,88932336,289,3194482,88932640,39,3194434,88932688,41,3194386,88932736,43,3191042,88932784,138,3191186,88932976,182,3191378,88933264,516,3191906,88933888,1732,3193890,88935632,249,3193650,88935984,231,3194146,88936224,188,3194674,88936416,563,3195250,88937088,84,3195346,88937232,518,3195874,88937808,90,3195970,88937952,90,3196066,88938096,536,3196610,88938688,235,3196850,88939216,378,3197234,88939648,41,3194338,88939696,42,3197330,88939792,135,3197474,88940032,40,3197522,88940176,36,3197570,88940368,86,3197666,88940512,570,3190898,88941088,138,3197282,88941232,41,3194626,88941280,40,3194578,88941328,44,3194530,88941376,48,3198242,88941424,8,3243698,88992432,1379]}]};
+/*vrstvy*/const P={"pack":"index.8bc0d36.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":89178536,"sha":"00873feff85552ac6ed9a2a9a389574d15921603887987bb4242955044b1adbd","layers":[{"f":"index.a44ca74e36fad2b7.pck","n":1695340,"h":"a44ca74e36fad2b71f913735b0d34e5793c40af259bdad321a56b5e01cd58db9","s":[0,0,112,112,15772512,38565,38677,16168784,31674,70351,16340224,5716,76067,16377920,29797,105864,16656624,16437,122301,16934656,4369,126670,16992144,41774,168444,17049120,73717,242161,17244448,17062,259223,17427568,28065,287288,17493696,12071,299359,17854560,2009,301368,18023008,2160,303528,18078032,8784,312312,18242336,5211,317523,18468016,93995,411518,53369744,36557,448075,62358656,66229,514312,81535664,82897,597209,81671360,12025,609234,83651024,19038,628272,83704224,60673,688945,83811312,21615,710560,83874416,56402,766962,86699296,21083,788045,87403056,152783,940828,88099504,178659,1119487,88292160,5725,1125212,88317264,19761,1144973,88352288,35722,1180695,88523744,16529,1197224,88545808,42240,1239464,88591776,45697,1285161,88655680,57579,1342740,88750048,2253,1344993,88785920,79390,1424383,88876624,21084,1445467,88905568,13743,1459210,88938640,36,1459246,88939936,88,1459390,88940080,89,1459534,88940224,89,1459623,88941440,50992]},{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[112,112,2766623,2766736,2797328,149327,2916064,3006944,72550,2988624,3400240,187717,3176352,3727136,92659,3269024,3867184,105866,3374896,4089888,147726,3522624,4253392,3196224,6728096,7473280,1040458]},{"f":"index.fd8018435ec3f7c7.pck","n":5020247,"h":"fd8018435ec3f7c7ce532e426b48dd2f0e0340b12ed66e6e404874056c4a2fef","s":[112,2766736,30591,30703,2946656,60276,90979,3079504,320724,411703,3587968,139156,550859,3819808,47363,598222,3973056,116819,715041,4237616,15766,730807,7449616,23664,754471,15738224,13009,797202,15981616,2417,799619,16364656,6767,851928,16673072,11872,863800,16788704,6080,869880,16939040,3072,921132,18412608,13919,1028826,52325632,9934,1038760,52586160,7091,1193806,81907664,132342,1326148,82231456,266266,1592414,83567888,35895,1646901,83670064,31851,1737660,83770864,15428,1753088,83788016,2298,1832156,83942048,2061,1834217,83948992,3115,1837332,84072528,1633606,3470938,85706496,759093,4230031,86630544,2173,4232204,86642112,28517,4260721,86688624,10668,4292252,87704144,12310,4304562,87807680,6325,4310887,87816144,3417,4314304,87827344,14554,4328858,87974064,11159,4340017,87998608,13785,4353802,88022096,35576,4501010,88287712,4439,4505458,88297888,2063,4527361,88337040,15236,4577921,88388016,7713,4585634,88431808,30579,4616213,88475696,26154,4642367,88508320,5752,4660723,88646640,9029,4724071,88724096,25948,4784504,88932928,42,4784744,88933168,88,4784832,88933792,88,4784920,88935888,91,4785011,88936992,91,4785203,88937184,40,4785243,88937760,42,4785387,88937904,37,4785531,88938048,35,4785566,88938928,282,4785848,88939600,41,4785992,88939744,41,4786280,88940320,40,4786424,88940464,46]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,8513744,7224468,7236608,15751248,21261,7287424,15811088,9298,7329376,15822080,5453,7341104,15867552,9741,7355888,15884992,96624,7595952,15984048,10175,7452512,15994224,143430,7629856,16137664,31107,7667344,16200464,58523,7660976,16258992,6365,7732064,16265360,9968,7725872,16275328,6192,7747504,16281520,58699,7813072,16345952,18690,7840848,16371424,6492,7851632,16407728,149178,7806208,16556912,6851,8008432,16563776,7229,7831776,16571008,9062,8028144,16580080,8509,7847344,16588592,4288,8048464,16592880,16453,8000816,16609344,7610,8068080,16616960,39655,8116976,16684944,51814,8064928,16736768,3140,8107744,16739920,5565,8178944,16745488,39543,8113312,16785040,3652,8248064,17043056,3734,7334832,88865312,6259,7350848,88871584,5033]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[4514448,15820400,1671,4474432,15827536,40013,4466736,15877296,7684,0,57885888,4466735,4516128,62469008,3172148]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[0,16794784,139862,171408,16942112,50025,264224,17033920,9126,139872,17046800,2319,325264,17122848,112557,273360,17235408,9040,299504,17261520,25752,495024,17287280,140278,464624,17455648,30394,635312,17486048,7644,654848,17505776,7248,683312,17513024,63753,662096,17576784,21213,1168432,17598000,5404,747072,17603408,251139,1000240,17856576,166426,1193504,18025168,50375,1173840,18075552,2473,1422384,18086816,151640,1185088,18238464,3860,1243888,18247552,165042,1716784,18426528,40793,1574032,18467328,674,1766800,18562016,2610362,4302176,21172384,55480,4377162,21227872,4003964,1666784,52842864,14754,1757584,53707616,7214,1764800,53893344,1996]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,25231840,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,33310544,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,41537008,8206470]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[0,49743488,2582139,2588176,52335568,250583,2900800,52593264,249598,3203328,52857632,512103,3718752,53406304,301302,4051296,53714832,178502,4236272,53895344,3990540,2582144,62352624,6029,3150400,62424896,44100,3194512,67394016,8801,3715440,68828448,3297,4020064,71162464,31224,4229808,88501856,6458]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,65641168,1752836,1765872,67402832,1425610,3205344,68831760,2330694,5543904,71193696,2739590,5536048,88897712,7845,1752848,88919312,13021]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,73933296,1564565,1564592,75497888,6037761,7683232,81618576,52781,7747920,81683392,224258,7972192,82040016,191430,8163632,82497728,78035]},{"f":"index.07a8a4f9c5f8264e.pck","n":184733,"h":"07a8a4f9c5f8264e708a6659ad944ec2e511e40b75694e88f24987cad9c6403e","s":[0,75497872,8,8,88993811,184725]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,82575776,992103,1025744,83603792,47221,1086176,83701920,2289,1143376,83764912,5942,1157744,83786304,1701,1159456,83790320,20985,1201728,83832928,41480,1293504,83930832,11212,1304720,83944112,4873,1309600,83952112,120402,1430016,85706144,337,1430368,86465600,164938,1596784,86632720,9388,1606176,86670640,17973,1654688,86720384,682667,2337360,87555840,148298,2485664,87716464,20770,1359584,87737248,70212,2506434,87807472,200,2506642,87814016,2125,2508770,87819568,7774,2516546,87841904,132158,2658274,87985232,13373,2671650,88012400,9682,2683330,88057680,41824,2845634,88278176,9527,2861538,88299952,17300,2878850,88395744,36059,2944578,88462400,13289,2992514,88514080,9653,3005986,88540288,5506,3011506,88588048,3727,3015234,88637488,9137,3078674,88713264,10825,3118466,88752304,33609,3190594,88932336,289,3194482,88932640,39,3194434,88932688,41,3194386,88932736,43,3191042,88932784,138,3191186,88932976,182,3191378,88933264,516,3191906,88933888,1732,3193890,88935632,249,3193650,88935984,231,3194146,88936224,188,3194674,88936416,563,3195250,88937088,84,3195346,88937232,518,3195874,88937808,90,3195970,88937952,90,3196066,88938096,536,3196610,88938688,235,3196850,88939216,378,3197234,88939648,41,3194338,88939696,42,3197330,88939792,135,3197474,88940032,40,3197522,88940176,36,3197570,88940368,86,3197666,88940512,570,3190898,88941088,138,3197282,88941232,41,3194626,88941280,40,3194578,88941328,44,3194530,88941376,48,3198242,88941424,8,3243698,88992432,1379]}]};
 // Pack layers (vrstvy.py): builds the exact tested index.pck in memory. Kept layers come from the browser cache.
 (() => {
 const NAME = 'heartrot-layers', cs = globalThis.crypto && crypto.subtle, base = location.pathname.replace(/[^/]*$/, '');
