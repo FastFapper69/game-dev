@@ -28,7 +28,7 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = 'b8a9324';
+  var BUILD = 'aadd43b';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
@@ -427,12 +427,121 @@ P.getParameter = function (n) { return n === 0x1F01 ? 'Apple GPU' : g.call(this,
 			<div id="status-notice"></div>
 		</div>
 
-		<script src="index.js"></script>
+		<!--js--><script>window.__jsbad=function(s){var v=s.getAttribute('integrity'),n=1;try{n=sessionStorage.getItem('js-reload')===v;sessionStorage.setItem('js-reload',v)}catch(e){}
+if(!n)return fetch(s.src,{cache:'reload'}).catch(function(){}).then(function(){location.reload()});
+document.addEventListener('DOMContentLoaded',function(){var e=document.createElement('div');e.id='js-notice';e.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0a1016;color:#ecdcc0;font:600 17px system-ui,sans-serif';document.body.appendChild(e);e.textContent='The game files could not be downloaded. Check your connection and reload the page.'})}</script><script src="index.js?h=33c94cb3175f3333" integrity="sha256-M8lMsxdfMzO4Lio75ejob3eYbwqiBCsWMfY2ek5btro=" onerror="__jsbad(this)"><!--/js--></script>
 		<script>
-const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.b8a9324.pck","fileSizes":{"index.b8a9324.pck":84865444,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.aadd43b.pck","fileSizes":{"index.aadd43b.pck":84890016,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
+/*vrstvy*/const P={"pack":"index.aadd43b.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":84890016,"sha":"0179713503764ae80d45213cc5c8a7587e979ba535ebf1a6b672d64865d12385","layers":[{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[0,0,7768554]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,7768560,8251798]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[0,16020368,4377162,4302176,20397536,55480,4377162,20453024,4003964]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,24456992,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,32535696,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,40762160,8206470]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[0,48968640,8226812]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[0,57195456,7688276]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,64883744,8283494]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,73167248,8241667]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,81408928,2506434,1359584,83915376,70212,2506434,83985600,904416]}]};
+// Pack layers (vrstvy.py): builds the exact tested index.pck in memory. Kept layers come from the browser cache.
+(() => {
+const NAME = 'heartrot-layers', cs = globalThis.crypto && crypto.subtle, base = location.pathname.replace(/[^/]*$/, '');
+const S = window.__layers = {cached: 0, downloaded: 0, bytes: 0, retried: 0, ms: 0};
+const hex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
+const good = async (b, l) => b.byteLength === l.n && (!cs || hex(await cs.digest('SHA-256', b)) === l.h);
+let need = P.layers.reduce((a, l) => a + l.n, 0), got = 0, wasm = [0, GODOT_CONFIG.fileSizes[GODOT_CONFIG.executable + '.wasm'] || 0], wgot = 0, top = 0, tell = () => {}, engineBad;
+const noEngine = new Promise((_, no) => { engineBad = no; }); noEngine.catch(() => {});      // Godot's loader swallows this error, the page would wait forever
+const add = (l, n) => { if (l.engine) wgot += n; else got += n; tell(); };
+async function download(l, mode) {
+	const r = await fetch(l.f, mode ? {cache: mode} : {});
+	if (r.status === 404) throw Object.assign(new Error('gone'), {gone: 1});
+	if (!r.ok || !r.body) throw new Error('HTTP ' + r.status);
+	const b = new Uint8Array(l.n), rd = r.body.getReader();
+	let n = 0;
+	try {
+		for (;;) {
+			const {done, value} = await rd.read();
+			if (done) break;
+			if (n + value.length > l.n) throw new Error('length');
+			b.set(value, n); n += value.length; add(l, value.length);
+		}
+		if (n !== l.n || !await good(b.buffer, l)) throw new Error('checksum');
+	} catch (e) { add(l, -n); throw e; }
+	return b;
+}
+async function layer(l, c) {
+	const key = base + l.f;
+	if (l.hit) try {
+		const r = await c.match(key), b = r && new Uint8Array(await r.arrayBuffer());
+		if (b && await good(b.buffer, l)) { S.cached++; return b; }
+	} catch (e) {}
+	if (l.hit) { need += l.n; try { await c.delete(key); } catch (e) {} }
+	for (let i = 0; ; i++) try {
+		const b = await download(l, i ? 'reload' : '');
+		S.downloaded++; S.bytes += l.n;
+		if (c) try { await c.put(key, new Response(b, {headers: {'Content-Type': 'application/octet-stream'}})); } catch (e) {}
+		return b;
+	} catch (e) {
+		S.retried++;
+		if (e.gone || i >= 3) throw e;
+		await new Promise(r => setTimeout(r, 400 << i));
+	}
+}
+async function build() {
+	const t0 = performance.now();
+	let c = null, keys = [];
+	try { c = await caches.open(NAME); keys = (await c.keys()).map(r => new URL(r.url).pathname); } catch (e) { c = null; }
+	for (const l of P.layers) if (keys.includes(base + l.f)) { l.hit = 1; need -= l.n; }
+	tell();
+	const out = new Uint8Array(P.size), todo = P.layers.slice();
+	const worker = async () => {
+		for (let l; (l = todo.shift());) {
+			const b = await layer(l, c), s = l.s;
+			for (let i = 0; i < s.length; i += 3) out.set(b.subarray(s[i], s[i] + s[i + 2]), s[i + 1]);
+		}
+	};
+	try { await Promise.all([worker(), worker(), worker()]); }
+	catch (e) {
+		// an old page kept by the browser: its files are gone from the server, get the current page once
+		let seen = 1; try { seen = sessionStorage.getItem('layers-reload') === P.sha; sessionStorage.setItem('layers-reload', P.sha); } catch (x) {}
+		if (e.gone && !seen) { await fetch(location.href, {cache: 'reload'}).catch(() => {}); location.reload(); return new Promise(() => {}); }
+		throw new Error('The game files could not be downloaded. Check your connection and reload the page.');
+	}
+	const mine = new Set(P.layers.map(l => base + l.f));
+	if (c) for (const k of keys) if (k.startsWith(base) && !k.slice(base.length).includes('/') && !mine.has(k) && !k.endsWith('.wasm')) c.delete(k).catch(() => {});
+	S.ms = Math.round(performance.now() - t0);
+	console.log('layers: ' + JSON.stringify(S));
+	return out.buffer;
+}
+// The engine (index.wasm) changes only with a new Godot: kept under its checksum. A wrong or damaged file (old copy on a server
+// in between, half finished deploy) is neither stored nor started: it is asked for again, then the player gets a message.
+const WASM = GODOT_CONFIG.executable + '.wasm', wkey = base + WASM + '?h=' + P.wasm, net = window.fetch;
+window.fetch = async function (u, o) {
+	if (u !== WASM || !P.wasm) return net.call(window, u, o);
+	window.fetch = net;
+	const l = {f: WASM, n: wasm[1], h: P.wasm, engine: 1};
+	let c = null;
+	try {
+		c = await caches.open(NAME);
+		const r = await c.match(wkey);
+		if (r) { if (await good(await r.clone().arrayBuffer(), l)) { S.wasm = 'cache'; return r; } await c.delete(wkey); }
+	} catch (e) {}
+	S.wasm = 'net';
+	for (let i = 0; ; i++) try {
+		const b = await download(l, i ? 'reload' : c ? 'no-cache' : '');
+		const file = () => new Response(b, {headers: {'Content-Type': 'application/wasm'}});
+		if (c) c.put(wkey, file()).then(async () => { for (const k of await c.keys()) { const x = new URL(k.url); if (x.pathname === base + WASM && x.pathname + x.search !== wkey) c.delete(k); } }).catch(() => {});
+		return file();
+	} catch (e) {
+		S.retried++; S.wasmBad = (S.wasmBad || 0) + 1;
+		if (i >= 3) { const x = new Error('The game files could not be downloaded. Check your connection and reload the page.'); engineBad(x); throw x; }
+		await new Promise(r => setTimeout(r, 400 << i));
+	}
+};
+const start = engine.startGame, load = engine.preloadFile;
+engine.startGame = function (o) {
+	const cb = o && o.onProgress;
+	tell = () => { const all = wasm[1] + need; top = Math.max(top, Math.min(1, (Math.max(wasm[0], wgot) + got) / all)); if (cb) cb(top * all, all); };
+	return Promise.race([noEngine, start.call(this, Object.assign({}, o, {onProgress: (a, b) => { wasm = [a, b || wasm[1]]; tell(); }}))]);
+};
+engine.preloadFile = function (f, path) {
+	return f === P.pack ? build().then(b => load.call(this, b, path)) : load.call(this, f, path);
+};
+})();
+/*vrstvy-konec*/
 
 (function () {
 	const statusOverlay = document.getElementById('status');
