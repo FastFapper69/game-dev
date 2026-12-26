@@ -28,7 +28,7 @@
   window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
   var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
   var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
-  var BUILD = 'c5bbe6c';
+  var BUILD = '6e88e7c';
   var sent = 0;
   function now() { return new Date().toISOString().substr(11, 12); }
   function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
@@ -61,7 +61,8 @@
     var prev = localStorage.getItem('arpg_alive');
     var prevBuild = localStorage.getItem('arpg_build');
     if (prev === '1' && crumbs().length) {
-      send('crash', { previous_build: prevBuild });
+      var box = null; try { box = JSON.parse(localStorage.getItem('heartrot_box') || 'null'); } catch (e) {}      // poslední zápis černé skříňky (blackbox.js, běží až po tomhle)
+      send('crash', { previous_build: prevBuild, box: box });
     }
     localStorage.setItem('arpg_crumbs', '[]');
     localStorage.setItem('arpg_alive', '1');
@@ -211,6 +212,48 @@ body {
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <script>/*glasync*/(() => {
+if (window.__mem) return;
+const q = new URLSearchParams(location.search), old = q.get('mem') === 'old', MB = 1048576, PAGE = 65536;
+const FIRST = old ? 0 : (q.has('grow1') ? +q.get('grow1') || 0 : 448) * MB;
+const M = window.__mem = {heap: null, grown: 0, packs: 0, shared: 0, sharedN: 0, drop() {}};
+if (!window.arpgMem) window.arpgMem = () => M.heap ? Math.round(M.heap.buffer.byteLength / MB) : -1;
+const W = window.WebAssembly && WebAssembly.Memory && WebAssembly.Memory.prototype, grow = W && W.grow;
+if (grow) W.grow = function (n) {
+const was = this.buffer.byteLength, want = was + n * PAGE, B = window.__pad;
+if (want < 32 * MB) return grow.call(this, n);
+M.heap = this; M.grown++;
+const big = want < FIRST ? FIRST : want;
+if (B) B.grow(was / MB, big / MB);
+let r;
+if (big > want) try { r = grow.call(this, Math.ceil((big - was) / PAGE)); } catch (e) { r = undefined; }
+if (r === undefined) r = grow.call(this, n);
+if (B) B.grown();
+return r;
+};
+if (old) return;
+const U = Uint8Array.prototype, slice = U.slice;
+let pack = null;
+U.slice = function (a, b) {
+if (this.length > 5e7 && a === 0 && b === this.length && this.length === this.buffer.byteLength) { delete U.slice; pack = this; M.packs++; return this; }
+return slice.apply(this, arguments);
+};
+M.drop = () => { try { if (pack && window.structuredClone) structuredClone(pack.buffer, {transfer: [pack.buffer]}); } catch (e) {} pack = null; };
+const C = (window.BaseAudioContext || window.AudioContext || window.webkitAudioContext || {}).prototype, A = window.AudioBuffer && AudioBuffer.prototype;
+if (C && A && C.createBuffer && A.getChannelData && A.copyToChannel && window.WeakSet) {
+const create = C.createBuffer, get = A.getChannelData, none = new Float32Array(0), mine = new WeakSet();
+let from = null;
+A.getChannelData = function (c) { if (!mine.has(this)) return get.call(this, c); from = this; return none; };
+C.createBuffer = function (c, n, rate) {
+const f = from; from = null;
+if (f && f.numberOfChannels === c && f.length === n && f.sampleRate === rate) { M.shared += c * n * 4; M.sharedN++; return f; }
+const b = create.call(this, c, n, rate);
+if (f) for (let i = 0; i < Math.min(c, f.numberOfChannels); i++) b.copyToChannel(get.call(f, i), i, 0);
+mine.add(b);
+return b;
+};
+}
+})();
+(() => {
 if (window.__guard || !window.WebGL2RenderingContext) return;
 const KEY = 'heartrot_gpu', WIN = 600000, NEED = 3, GOOD = 60000, now = () => Date.now(), q = new URLSearchParams(location.search);
 let store = true, S = {};
@@ -225,10 +268,11 @@ const mine = k => { if (S[k] && S[k].tab === tab) delete S[k]; };
 let tab = ''; try { tab = sessionStorage.heartrot_tab = sessionStorage.heartrot_tab || Math.random().toString(36).slice(2, 9); } catch (e) {}
 const forced = q.has('safe') ? lim(+q.get('safe')) : -1, ua = navigator.userAgent;
 const inapp = (ua.match(/Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|Bytedance|Snapchat/i) || [''])[0];
-const G = window.__guard = {step: 0, stage: 'download', k: 0, ready: 0, lost: 0, inapp: !!inapp, back: null, over: false, mb: 0, peak: 0};
+const G = window.__guard = {step: 0, stage: 'download', k: 0, ready: 0, lost: 0, inapp: !!inapp, back: null, over: false, other: false, mb: 0, peak: 0};
 const worse = from => { if (S.p) { S.n = Math.min(24, S.n * 2); S.p = 0; } S.s = lim(Math.max(S.s, Math.min(S.s, from) + 1)); S.g = 0; };
 const report = (what, x) => { try { if (window.arpgReport) arpgReport(what, Object.assign({safe: G.step, inapp: G.inapp, land: innerWidth > innerHeight, tries: S.t.length}, x || {})); } catch (e) {} };
 const run = S.run, alive = run && run.tab !== tab && now() - run.at < 7000;
+G.other = !!alive;
 if (S.back && now() - S.back.at < 120000) G.back = S.back;
 if (run && run.st && !alive && !G.back) {
 const early = run.st === 'load' || run.sec < 60;
@@ -322,6 +366,7 @@ if (tap) m.onclick = () => go(true);
 };
 function go(byHand) {
 leaving = true;
+if (window.__mem) __mem.drop();
 const u = new URL(location.href);
 if (forced >= 0 || !store) { u.searchParams.set('safe', store && forced < 0 ? S.s : lim(G.step + (hidden ? 0 : 1))); u.searchParams.set('back', played ? 2 : 1); u.searchParams.set('try', byHand ? 0 : (+q.get('try') || 0) + 1); }
 if (u.href !== location.href) location.replace(u.href); else location.reload();
@@ -337,7 +382,7 @@ const W = window.__glw || {}, tries = store ? S.t.length : +q.get('try') || 0;
 report('gpu lost', {why: why, stage: G.stage, k: G.k, sec: sec(), play: G.ready ? Math.round((performance.now() - G.ready) / 1000) : -1, mb: G.mb, peak: G.peak, fly: W.wait ? W.wait.size : -1, line: W.line ? W.line.size : -1, programs: W.done | 0, hidden: hidden, shown: seenAt ? Math.round((now() - seenAt) / 1000) : -1});
 window.requestAnimationFrame = () => 0;
 mine('run');
-if (!hidden) worse(G.step);
+if (!hidden) { worse(G.step); if (window.__pad) __pad.lost(why); }
 if (why === 'no context' || tries >= (hidden ? 5 : 2)) {
 S.t = []; S.back = {at: now() + 3600000, why: 'lost', play: played}; save();
 const tip = G.inapp ? (/iPhone|iPad/.test(ua) ? '\nIt runs best in Safari.' : '\nIt runs best in your browser.') : '\nClosing other tabs can help.';
@@ -370,6 +415,94 @@ const d = document.createElement('div'); d.id = 'hr-foot'; d.textContent = foot.
 d.style.cssText = 'position:fixed;left:0;right:0;bottom:5%;z-index:9002;text-align:center;color:#8fa19c;font:500 13px/1.6 system-ui,sans-serif;white-space:pre-line;pointer-events:none';
 document.body.appendChild(d);
 });
+})();
+(() => {
+if (window.__pad) return;
+const BOX = 'heartrot_box', LAST = 'heartrot_crash', G = window.__guard, now = () => Date.now(), MB = x => x > 0 ? Math.round(x) : -1;
+const read = k => { try { const o = JSON.parse(localStorage.getItem(k) || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
+const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+let tab = ''; try { tab = sessionStorage.heartrot_tab || ''; } catch (e) {}
+const B = {v: 1, tab: tab, t0: now(), at: now(), up: 0, open: document.hidden ? 0 : 1, map: 'loading', heap: -1, gl: -1, peak: -1, ev: []};
+const P = window.__pad = {box: B, last: null, text: '', writes: 0, ms: 0, worst: 0, sum: 0};
+const STALE = 15000;
+let other = !!(G && G.other);
+const MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), two = n => (n < 10 ? '0' : '') + n;
+const look = () => {
+const was = read(BOX), why = !was || was.v !== 1 || other ? '' : was.lost ? 'graphics' : was.bad ? 'error' : was.open ? 'killed' : '';
+if (why) {
+const d = new Date(was.at), p = read(LAST);
+P.last = Object.assign({}, was, {why: why, n: (p && p.n | 0) + 1, when: d.getDate() + ' ' + MON[d.getMonth()] + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()), seen: now()});
+keep(LAST, P.last);
+} else P.last = read(LAST);
+const L = P.last;
+if (L) {
+const MAP = {loading: 'while loading', title: 'title screen', city: 'Lastlight', forest: 'forest'};
+P.text = ['Last crash: ' + L.when, (MAP[L.map] || L.map) + (L.near ? ', near ' + L.near : '') + ({graphics: ', graphics lost', error: ', engine error'}[L.why] || ''),
+'engine ' + (L.used > 0 ? L.used + ' of ' : '') + L.heap + ' MB, graphics ' + L.gl + ' MB, peak ' + L.peak].join('\n');
+}
+};
+look();
+const free = () => {
+if (!other) return true;
+const b = read(BOX);
+if (b && b.open && now() - b.at < STALE) return false;
+other = false; look();
+return true;
+};
+P.sent = () => { if (P.last) { P.last.sent = 1; keep(LAST, P.last); } };
+let off = null, wrote = 0, top = 32;
+const used = () => {
+const h = window.__mem && __mem.heap; if (!h || !h.buffer.byteLength) return -1;
+const u = new Int32Array(h.buffer), W1 = 262144, live = (at, step, end) => { for (let i = at; i < end && i < u.length; i += step) for (let k = 0; k < 256; k += 16) if (u[i + k]) return i; return -1; };
+for (let n = 0; n < 48 && top * W1 < u.length; n++) {
+if (live(top * W1, 1024, (top + 1) * W1) >= 0) { top++; continue; }
+const far = live((top + 1) * W1, 65536, (top + 17) * W1);
+if (far < 0) break;
+top = Math.floor(far / W1) + 1;
+}
+return top;
+};
+const write = () => {
+if (!free()) return;
+const t = performance.now();
+B.at = now(); B.up = Math.round(t / 1000); wrote = t;
+if (window.arpgMem) B.heap = arpgMem();
+B.used = used();
+keep(BOX, B); P.writes++; P.ms = performance.now() - t; P.sum += P.ms; P.worst = Math.max(P.worst, P.ms);
+};
+const say = (t, ago) => { B.ev.push(((performance.now() - (ago || 0)) / 1000).toFixed(1) + ' ' + String(t).slice(0, 120)); if (B.ev.length > 20) B.ev = B.ev.slice(-20); };
+P.note = t => { say(t); write(); };
+P.at = s => {
+try { const d = JSON.parse(s); for (const e of d.new) say(e[1], e[0]); delete d.new; Object.assign(B, d); } catch (e) { return; }
+if (off === null && G && G.ready && G.mb > 0) off = G.mb - B.vid;
+B.gl = MB(B.vid + (off || 0)); B.peak = Math.max(B.peak, B.gl, G ? G.peak : -1);
+if (G && B.gl > 0) { G.mb = B.gl; G.peak = B.peak; }
+write();
+};
+P.grow = (a, b) => { B.grow = Math.round(a) + '>' + Math.round(b); P.note('heap ' + B.grow); };
+P.grown = () => { delete B.grow; write(); };
+P.lost = w => { B.lost = w; P.note('graphics lost: ' + w); };
+const same = {};
+const fail = m => {
+m = String(m).slice(0, 300);
+if (/RuntimeError|out of memory|Aborted\(|unreachable|memory access|table index|null function|call stack/i.test(m)) B.bad = m;
+const k = m.replace(/[0-9]+/g, '#').slice(0, 80), s = same[k] = same[k] || {n: 0, t: ''};
+if (++s.n > 2 && s.n & (s.n - 1)) return;
+if (s.t) B.ev = B.ev.filter(x => !x.endsWith(s.t));
+s.t = (s.n > 1 ? 'js (' + s.n + 'x) ' : 'js ') + m.slice(0, 100);
+P.note(s.t);
+};
+addEventListener('error', e => { if (e.message) fail(e.message); });
+addEventListener('unhandledrejection', e => fail(e.reason && (e.reason.message || e.reason)));
+document.addEventListener('visibilitychange', () => { B.open = document.hidden ? 0 : 1; P.note(document.hidden ? 'hidden' : 'visible'); });
+addEventListener('pagehide', () => { B.open = 0; write(); });
+addEventListener('pageshow', e => { if (e.persisted) { B.open = 1; write(); } });
+const early = setInterval(() => {
+if (B.map !== 'loading') { clearInterval(early); return; }
+if (G) { B.act = G.stage; B.gl = MB(G.mb); B.peak = MB(G.peak); }
+write();
+}, 2000);
+write();
 })();
 (() => {
 let box = null, bar = null;
@@ -605,11 +738,11 @@ P.getParameter = function (n) { return n === 0x1F01 ? 'Apple GPU' : g.call(this,
 if(!n)return fetch(s.src,{cache:'reload'}).catch(function(){}).then(function(){location.reload()});
 document.addEventListener('DOMContentLoaded',function(){var e=document.createElement('div');e.id='js-notice';e.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#0a1016;color:#ecdcc0;font:600 17px system-ui,sans-serif';document.body.appendChild(e);e.textContent='The game files could not be downloaded. Check your connection and reload the page.'})}</script><script src="index.js?h=33c94cb3175f3333" integrity="sha256-M8lMsxdfMzO4Lio75ejob3eYbwqiBCsWMfY2ek5btro=" onerror="__jsbad(this)"><!--/js--></script>
 		<script>
-const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.c5bbe6c.pck","fileSizes":{"index.c5bbe6c.pck":99699184,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.6e88e7c.pck","fileSizes":{"index.6e88e7c.pck":94357088,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
 const engine = new Engine(GODOT_CONFIG);
-/*vrstvy*/const P={"pack":"index.c5bbe6c.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":99699184,"sha":"e21f6b8415f1ecf9470f148f543ed61fb6d34dfd6a720f32909ed4f5ed5b205e","layers":[{"f":"index.7a7e1f53ee5603ff.pck","n":6304117,"h":"7a7e1f53ee5603ff837581231636d372d85fef4995cf5e46badafae117a73231","s":[0,0,112,112,3458256,21316,21428,3518368,21552,42980,7466992,35978,78958,11582864,1010616,1089574,13561328,799542,1889116,16811312,30203,1919319,16850832,46578,1965897,16902880,71333,2037230,17017664,3385,2040615,17035088,4584,2045199,17410976,40881,2086080,17470576,6503,2092583,17483584,697,2093280,17646896,5716,2098996,17684368,32926,2131922,17763824,7139,2139061,17883328,16578,2155639,18039792,12335,2167974,18105312,3516,2171490,18133280,11823,2183313,18257664,46825,2230138,18310560,67755,2297893,18518608,37094,2334987,18581472,28825,2363812,18678816,3988,2367800,18688800,14991,2382791,18711440,12080,2394871,19210576,2009,2396880,19379024,2160,2399040,19424464,8784,2407824,53200736,3278,2411102,53454608,1931,2413033,53871200,13944,2426977,54397264,568,2427545,54571824,3876572]},{"f":"index.57780f5c946e8eb5.pck","n":7768554,"h":"57780f5c946e8eb5d4397db33a667fa1c32c3e66245dff80536505feb7a536c4","s":[112,112,1127347,1152976,1127472,1613759,2766736,2771824,149327,2916064,2981440,72550,2988624,3374736,83516,3072144,3479584,38771,3110928,3539920,65413,3176352,3744512,92659,3269024,3884560,105866,3374896,4107264,147726,3522624,4270768,3196224,6734608,7502976,1033946,6728096,16666224,6499]},{"f":"index.fd8018435ec3f7c7.pck","n":5020247,"h":"fd8018435ec3f7c7ce532e426b48dd2f0e0340b12ed66e6e404874056c4a2fef","s":[112,2741232,30591,30703,2921152,60276,90979,3054000,320724,411703,3605344,139156,550859,3837184,47363,598222,3990432,116819,715041,4254992,15766,797202,17196432,2417,799619,17661136,6767,863800,18127200,6080,1038760,72215408,7091,1193806,92007792,132342,1326148,92373472,266266,1646901,93815408,31851,1744092,93932080,8996,1753088,93942800,2298,1832156,94101904,2061,1834217,94108896,3115,1837332,94232432,1633606,3470938,95866400,759093,4230031,96790576,2173,4240380,96811536,2570,4249772,96822976,1036,4328858,98173904,11159,4348225,98207408,4458,4365530,98243216,5855,4383818,98267344,5560,4501010,98505632,4439,4577921,98615808,7713,4585634,98659600,30579,4616213,98703488,9535,4660723,98870784,9029,4784504,99394480,42,4784744,99394768,88,4784832,99395488,88,4784920,99397632,91,4785011,99398448,91,4785203,99398640,40,4785243,99399264,42,4785387,99399408,37,4785531,99399552,35,4785566,99400528,282,4785848,99401200,41,4785992,99401344,41,4786280,99401920,40,4786424,99402064,46]},{"f":"index.8cf304ef08e3ba86.pck","n":8251798,"h":"8cf304ef08e3ba86a70652a0197aec07616f351532aaaeada55b85a8cd2ec571","s":[0,8536928,3045926,3045936,12593488,967829,4801824,14360880,2305330,7108832,16672736,10821,7107168,16683568,1653,7130656,16685232,93812,7119664,16779056,10992,7236608,16790048,21261,7287424,16841520,9298,7329376,16897424,5453,7341104,16974224,9741,7355888,16990000,12445,7373904,17004448,13212,7391360,17021056,14018,7406496,17039680,46016,7368336,17085696,5557,7595952,17091264,10175,7387120,17101440,4240,7629856,17105680,31107,7405392,17136800,1090,7667344,17137904,58523,7732064,17198864,9968,7452512,17208832,143430,7747504,17352272,58699,7813072,17451872,18690,7840848,17477088,6492,7851632,17484288,149178,7725872,17633472,6192,8008432,17639664,7229,8028144,17652624,8509,8048464,17667904,16453,8068080,17717296,39655,7806208,17756960,6851,8116976,17770976,51814,7831776,17822800,9062,7847344,17831872,4288,8178944,17836160,39543,8000816,17875712,7610,8064928,18052128,3140,8107744,18108832,5565,8113312,18123536,3652,8248064,18304496,3734,7334832,99147584,6259,7350848,99153856,5033]},{"f":"index.384247befcb6c86e.pck","n":8226812,"h":"384247befcb6c86e875bbdd9ca9e09dd545bfbef42e016b648c1af620b8e8b50","s":[2582144,16983968,6029,0,50618592,2582139,2588176,53204016,250583,2900800,53456544,249598,3203328,53885152,512103,3718752,54397840,173975,3892736,63340368,127318,4051296,63468384,178502,4236272,63746672,3990540,4229808,99299696,6458,4020064,99306160,31224,3194512,99340816,8801,3150400,99349632,44100]},{"f":"index.dee41a6651817dcc.pck","n":8381126,"h":"dee41a6651817dcc61a9e361afdbcae3eb71d1722aa8246c2346ff8e966b3343","s":[1764800,17002448,1996,0,17899920,139862,171408,18055280,50025,264224,18114400,9126,325264,18145104,112557,139872,18308240,2319,495024,18378320,140278,299504,18555712,25752,464624,18610304,4745,683312,18615056,63753,474256,18682816,5976,635312,18703792,7644,1168432,18723520,5404,654848,18728928,24072,1193504,18753008,50375,678928,18803392,4381,747072,18807776,251139,1422384,19058928,151640,1000240,19212592,166426,1173840,19381184,2473,1716784,19383664,40793,1185088,19433248,3860,1766800,19437120,2610362,4302176,22047488,55480,4377162,22102976,4003964,1243888,53706144,165042,1574032,63467696,674,1678336,77159984,3202,1757584,80956080,7214]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[0,26106944,8078690]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,34185648,8226457]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,42412112,8206470]},{"f":"index.36ae5462b633b4f7.pck","n":8108569,"h":"36ae5462b633b4f716cac7cf181be820a79b8dbc4b4637145d70809beb0d089b","s":[0,58448400,4891965,4891965,63646896,99766,4991731,72203952,11455,5003186,72222512,12464,5015650,78588816,36557,5052207,82833600,440382,5492767,83274160,440727,5933494,85535200,8,5933502,85567696,74272,6007774,91647264,82931,6090705,91764592,8879,6099584,91778448,5058,6104642,92331584,41888,6146530,93134896,170171,6316701,93699536,84379,6401080,93796192,19205,6420285,93849568,66126,6486411,93917024,15042,6501453,93966096,55905,6557358,94029232,72665,6630023,94103968,1017,6631040,96782688,6685,6637725,96802144,9378,6647103,96814112,8864,6655967,96824016,12018,6667985,96840512,12742,6680727,96854288,42932,6723659,97569824,153087,6876746,97738176,26083,6902829,97770608,3741,6906570,97888912,37120,6943690,97996464,6960,6950650,98005552,5213,6955863,98017088,25844,6981799,98043024,5395,6987194,98198448,8949,6996143,98211872,5111,7001254,98226688,16526,7017780,98249072,18258,7036038,98300912,1454,7037492,98316192,179895,7217387,98510080,12278,7229665,98539680,76128,7305793,98713024,23968,7329761,98746656,16529,7346290,98768720,92899,7439189,98879824,74898,7514087,98965568,29980,7544067,98997536,9536,7553603,99024576,123000,7676603,99158896,72416,7749019,99232992,58997,7808016,99337392,3410,7811426,99394240,89,7811515,99394624,37,7811803,99394912,43,7811846,99395248,36,7811882,99397424,41,7811923,99399168,42,7811965,99400144,138,7812103,99401296,41,7812343,99401536,88,7812487,99401680,89,7812631,99401824,89,7812720,99402688,41,7812761,99403376,295808]},{"f":"index.f08f850edf40ba76.pck","n":7688276,"h":"f08f850edf40ba768dc0462d353b3318011968c7bbacb7bf780d1bdab159dcd5","s":[0,67737216,4466735,4516128,72234976,3172148,4514448,99231312,1671,4466736,99292000,7684]},{"f":"index.af7c898f65267c2f.pck","n":8283494,"h":"af7c898f65267c2f6431adc7d95d33b12eb25537c37ff257e4eebb99ccd8d826","s":[0,75407136,1752836,1765872,77163200,1425610,3205344,78625376,2330694,5543904,80963296,1870293,7828864,83273984,168,8027776,83714896,255718]},{"f":"index.294a0220663455c7.pck","n":8241667,"h":"294a0220663455c7366e0e667159a395863d07cd304d766ff67e85843fc43570","s":[0,83970624,1564565,1564592,85535216,32468,1597072,85641968,6005281,7683232,91730208,34377,7726432,91773472,4961,7747920,91783520,224258,7972192,92140144,191430,8163632,92639744,78035]},{"f":"index.578bb3b8dc7fa9ed.pck","n":3410850,"h":"578bb3b8dc7fa9edbae137828b187437effe1b59290adf6876fa50553e6e427d","s":[0,92717792,417097,587280,93305072,394454,1060704,93783920,12261,1086176,93847264,2289,1143376,93915696,1319,1157744,93941088,1701,1159456,93945104,20985,1236000,94022016,7208,1305696,94104992,3897,1309600,94112016,120402,1430016,95866048,337,1430368,96625504,157174,1594112,96789376,1194,1596784,96792752,9388,1606176,96836048,4458,1623136,96853264,1013,1664768,96897232,672587,2337360,97722912,15261,2361680,97764272,6330,2371104,97774352,114554,1359584,97926032,70212,2506434,97996256,200,2506642,98003424,2125,2508770,98010768,6316,2517826,98042944,71,2523234,98048432,125470,2658274,98185072,13373,2671650,98216992,9682,2683330,98272912,27990,2711330,98302368,13824,2845634,98496096,9527,2861538,98522368,17300,2878850,98623536,36059,2944578,98690192,13289,2992514,98736992,9653,3005986,98763200,5506,3015234,98861632,9137,3078674,98954736,10825,3118466,98995552,1984,3129954,99007072,17501,3195058,99393744,39,3190594,99393792,289,3194194,99394096,35,3194146,99394144,35,3193842,99394192,39,3191042,99394336,138,3191186,99394528,88,3191282,99394672,86,3191378,99394864,42,3191426,99394960,280,3191714,99395296,180,3191906,99395584,1434,3193890,99397024,249,3193346,99397280,132,3193490,99397472,148,3193650,99397728,187,3194674,99397920,375,3195106,99398304,131,3195250,99398544,84,3195346,99398688,474,3195826,99399216,38,3195874,99399312,90,3195970,99399456,90,3196066,99399600,536,3196610,99400288,235,3196850,99400816,378,3197234,99401248,41,3197330,99401392,135,3197474,99401632,40,3197522,99401776,36,3197570,99401968,86,3197666,99402112,570,3190898,99402736,138,3197282,99402880,41,3194626,99402928,40,3194578,99402976,44,3194530,99403024,48,3194482,99403072,39,3194434,99403120,41,3194386,99403168,43,3194338,99403216,42,3194290,99403264,44,3194242,99403312,44,3198242,99403360,8]}]};
+/*vrstvy*/const P={"pack":"index.6e88e7c.pck","wasm":"fc74679e3b97f76878947fcd4fbe1268cbfa6188182a2e33bbc3f5dc9bfa57d0","size":94357088,"sha":"75d350b97a70d9e0477ba187fdd1a4a59ee7cc80902b779d1f8b535bd869a69a","layers":[{"f":"index.900757f946d43f38.pck","n":8377367,"h":"900757f946d43f38092f00394655ed50967de6e54fc521548a60748089453146","s":[0,0,8377367]},{"f":"index.f0cea3ff1cf7a347.pck","n":8162408,"h":"f0cea3ff1cf7a347efe706d90ead8cd6eed20ca378359cd7a3c4d3a1ecddd93f","s":[0,8377376,6622991,6328752,15000368,2361,6622991,15002736,1285528,7880639,16288272,2825,7908519,16291104,253889]},{"f":"index.cb123dfaa08733de.pck","n":8151363,"h":"cb123dfaa08733de27c30fd9f97735ca1933712e1941d96820793465866534ff","s":[0,16545008,1101140,743888,17646160,2547,1101140,17648720,7050223]},{"f":"index.ff0dc7d9e0092380.pck","n":7625744,"h":"ff0dc7d9e0092380cbc9fdb13b194dea26a0aa1af5e7844f5ad8d8dc87bd4b77","s":[0,24698944,5386570,5317248,30085520,54568,5386570,30140096,2239174]},{"f":"index.d322c4df30b6ed1b.pck","n":8337361,"h":"d322c4df30b6ed1b399fc832c7595f484f242e6920e56d5d5e7051eb4ee793c9","s":[0,32379280,1129064,1129248,33508528,9555,1138992,33518272,4988,1144160,33523440,190954,1335328,33714608,61542,1396870,34634464,25021,1422070,34659664,9185,1431446,34669040,65079,1496710,34734304,24880,1521766,34759360,9459,1531414,34769008,116672,1648262,34885856,44590,1693030,34930624,15461,1708678,34946272,113408,1822262,35059856,43352,1865798,35103392,16040,1881838,35872352,54990,1937038,35927552,211983,2149198,36139712,75139,2224526,36215040,25141,2249854,36240368,206102,2456142,36446656,74574,2530894,36521408,25624,2556518,38150304,162149,2718667,39021360,56057,2774907,39077600,18997,2794091,39096784,166615,2960891,39263584,59814,3020907,39323600,26707,3047819,39350512,5723,3053723,39356416,3464,3057371,39360064,2409,3059963,39362656,5956,3066107,39368800,3421,3069707,39372400,2455,3072347,39375040,8479,3081003,39383696,4361,3085547,39388240,2712,3088443,39391136,40589,3129211,39431904,15220,3144619,39447312,5660,3150459,39453152,23433,3173892,40136864,9286,3183364,40146336,4133,3187684,40150656,23365,3211236,40174208,9240,3220660,40183632,3979,3224820,40187792,23432,3248436,40211408,9266,3257908,40220880,4144,3262052,42101152,18382,3280612,42119712,17934,3298724,42137824,7670,3306596,42145696,3548,3310340,42149440,8394,3318932,42158032,4016,3323124,42162224,10470,3333796,42172896,5062,3339060,42178160,2712,3341972,42181072,19885,3362036,42201136,18582,3380804,42219904,7346,3388356,42227456,3616,3392164,42231264,8958,3401300,42240400,3802,3405284,42244384,10946,3416436,42255536,5182,3421812,42260912,2666,3424478,43199552,31436,3456110,43231184,13106,3469422,43244496,5427,3475054,43250128,21962,3497198,43272272,9211,3506606,43281680,3955,3510750,43285824,29374,3540318,43315392,12449,3552974,43328048,5003,3558174,43333248,29182,3587550,43362624,12616,3600366,43375440,5360,3605726,44094304,11881,3617790,44106368,5911,3623886,44112464,3163,3627230,44115808,23794,3651214,44139792,10275,3661694,44150272,5427,3667326,44155904,14216,3681742,44170320,7855,3689790,44178368,3856,3693838,44182416,39892,3733918,44222496,15791,3749886,44238464,6920,3756990,44245568,24832,3782014,44270592,12042,3794254,44282832,5712,3800158,44288736,812428,4612586,46047520,210637,4823223,47119840,478979,5302202,48493792,204832,5507034,49422416,538258,6045292,50548016,350201,6395493,51572096,76920,6472597,51649200,19514,6492293,51668896,79256,6571549,51748448,21037,6592765,51769664,110148,6702913,53625600,732372,7435285,54560592,100890,7536357,54661664,104421,7640965,54766272,696396]},{"f":"index.5fe9a2d7a58d911e.pck","n":8078690,"h":"5fe9a2d7a58d911e0254258b575f8d5c59e3478e40880b6cba4b64789fd78398","s":[31888,33508352,165,45152,33518096,171,51696,33523264,171,661296,33714400,198,759664,33776160,858297,1653584,34659488,171,1665872,34668864,169,1769152,34734128,166,1804512,34759184,171,1816960,34768832,171,2000560,34885680,166,2065376,34930448,171,2086768,34946096,171,2247408,35059680,165,2304464,35103216,171,2326736,35119440,752902,3138224,35927344,202,3431712,36139536,166,3534672,36214864,171,3566720,36240192,171,3855056,36446480,166,3957376,36521232,171,3990096,36547040,1603258,5867488,38312464,708889,6667600,39077424,173,6695360,39096608,172,6951920,39263408,176,7048960,39323408,180,7089120,39350320,181,7097808,39356240,169,7102656,39359888,174,7105840,39362480,174,7114736,39368624,169,7119360,39372224,174,7122592,39374864,173,7134576,39383520,169,7140464,39388064,174,7144000,39390960,174,7211104,39431728,168,7235040,39447136,173,7243360,39452976,173,7281744,39476592,660264,7956480,40146160,175,7962224,40150480,175,8000256,40174032,170,8014688,40183456,174,8020112,40187616,175,8058240,40211232,174,8072736,40220688,179,8078512,40225024,178]},{"f":"index.6ae41e9a36ff3e29.pck","n":8226457,"h":"6ae41e9a36ff3e29cdc5df715dfc746c10a193275793ba6ad0c29d1361bf072d","s":[0,40225216,1875927,1902912,42119536,172,1928080,42137648,176,1938464,42145504,182,1942880,42149248,182,1954368,42157840,177,1959696,42162048,176,1974464,42172704,178,1981280,42177968,183,1984768,42180880,183,2013840,42200960,171,2040048,42219728,176,2049504,42227264,180,2053968,42231072,181,2065664,42240224,176,2070704,42244208,176,2086064,42255344,177,2093024,42260720,181,2096432,42263584,935965,3080224,43230992,178,3098368,43244304,182,3105280,43249936,183,3138256,43272096,171,3150688,43281488,177,3156016,43285648,176,3200496,43315200,178,3217920,43327856,183,3224608,43333056,182,3269200,43362432,179,3286880,43375248,184,3293664,43380800,713494,4025072,44106192,170,4033712,44112288,174,4037952,44115632,174,4075888,44139616,173,4091328,44150080,178,4099152,44155712,178,4121088,44170128,181,4132432,44178176,186,4137712,44182224,185,4206000,44222320,171,4229968,44238288,175,4240224,44245392,175,4278912,44270400,179,4296752,44282640,184,4304848,44288544,183,5328960,45101168,946348,6574560,46258160,861673,8224496,47598832,1961]},{"f":"index.71dc97ce80e17667.pck","n":8206470,"h":"71dc97ce80e17667d27c7c1c0562e771ff32033b46959d9228fcc05f4df3442d","s":[0,47600800,892986,1207168,48698624,723786,2781072,49960688,587321,3948576,50898224,673866,4740096,51649024,164,4768448,51668720,169,4852832,51748160,274,4883968,51769488,170,4998656,51879824,1745766,7713520,54357984,202608,8057744,54661488,168,8206304,54766096,166]},{"f":"index.07f5a479dbeae2e5.pck","n":7985305,"h":"07f5a479dbeae2e5e8c61aaf8a4e8f5c6dd53778fd981039406ec601e42c4812","s":[0,55462672,7985305]},{"f":"index.2014deeacd3ef745.pck","n":8269881,"h":"2014deeacd3ef745be70a7030234a925f3bc1116b1690632ea05bdff493c5ad1","s":[0,63447984,8269881]},{"f":"index.84dabb429990fec6.pck","n":7542916,"h":"84dabb429990fec662ba85361d477e9713ff5567b306051cf90ca7ed000460f7","s":[0,71717872,7542916]},{"f":"index.dfa2771e9a922915.pck","n":8288634,"h":"dfa2771e9a922915193beda3a47d21bfe3bd7dacb05601a6bebade0206886bb7","s":[0,79260800,8288634]},{"f":"index.edabde4aa228b43c.pck","n":6738752,"h":"edabde4aa228b43ce863f499bee7d20f6bcd545018e3c4ed1d01f25d1541a1f8","s":[0,87549440,6001872,2512832,93551312,68894,6001872,93620208,736880]}]};
 // Pack layers (vrstvy.py): builds the exact tested index.pck in memory. Kept layers come from the browser cache.
 (() => {
 const NAME = 'heartrot-layers', cs = globalThis.crypto && crypto.subtle, base = location.pathname.replace(/[^/]*$/, '');
