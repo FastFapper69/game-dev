@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head><script>if(!/[?&]preview=/.test(location.search))history.replaceState(null,'',location.pathname+(location.search?location.search+'&':'?')+'preview=1'+location.hash)</script><meta name="robots" content="noindex"><script>window.arpgPublic=1</script><script>// Crash reports for ARPG (převzato z Ashes in the Rain gen/deploy/crash.js). When a phone's browser kills the page (out of memory) it gets
+// no chance to say so; so the game leaves breadcrumbs in localStorage as it runs, and the next load
+// sends the last ones home if the page did not go away cleanly. Script errors are sent as they happen.
+(function () {
+  // A phone draws the game at most at twice its CSS size: at 3x an iPhone pushes 2.25x the pixels
+  // through every full-screen pass (and the memory for them) for detail nobody sees at arm's length.
+  try {
+    var real = window.devicePixelRatio || 1;
+    Object.defineProperty(window, 'devicePixelRatio', { get: function () { return Math.min(real, 2); }, configurable: true });
+  } catch (e) {}
+  // the engine's memory (the WebAssembly heap) for the crash report's heartbeat lines
+  var wasmMem = null;
+  try {
+    var grab = function (res) {
+      try {
+        var inst = res && (res.instance || res);
+        var ex = inst && inst.exports;
+        for (var k in ex) if (ex[k] instanceof WebAssembly.Memory) wasmMem = ex[k];
+      } catch (e) {}
+      return res;
+    };
+    var oi = WebAssembly.instantiate, ois = WebAssembly.instantiateStreaming;
+    WebAssembly.instantiate = function () { return oi.apply(WebAssembly, arguments).then(grab); };
+    if (ois) WebAssembly.instantiateStreaming = function () { return ois.apply(WebAssembly, arguments).then(grab); };
+  } catch (e) {}
+  window.arpgMem = function () { return wasmMem ? Math.round(wasmMem.buffer.byteLength / 1048576) : -1; };
+  var URL_ = 'https://mpxfppuigwvwlfhsnbgr.supabase.co/rest/v1/arpg_errors';
+  var KEY = 'sb_publishable_X7rB8j45EHq79TnlzSxxsw_slxNAD8G';
+  var BUILD = '7be6f3e';
+  var sent = 0;
+  function now() { return new Date().toISOString().substr(11, 12); }
+  function crumbs() { try { return JSON.parse(localStorage.getItem('arpg_crumbs') || '[]'); } catch (e) { return []; } }
+  // the same line again (an engine error in every frame, a failing shader) is only counted: it must not push the useful
+  // crumbs out, and writing 80 lines to storage hundreds of times costs time exactly when the phone has none
+  var seen = {};
+  function crumb(t) {
+    try {
+      t = String(t).substr(0, 400);
+      var key = t.replace(/[0-9]+/g, '#').substr(0, 90), n = seen[key] = (seen[key] || 0) + 1;
+      if (n > 3) { if (n & (n - 1)) return; t = '(' + n + 'x) ' + t.substr(0, 120); }
+      var c = crumbs(); c.push(now() + ' ' + t);
+      if (c.length > 80) c = c.slice(c.length - 80);
+      localStorage.setItem('arpg_crumbs', JSON.stringify(c));
+    } catch (e) {}
+  }
+  function send(kind, extra) {
+    if (sent >= 6) return; sent++;
+    var body = { message: kind, build: BUILD, session: 'crash',
+      data: { crumbs: crumbs(), extra: extra || null, device: navigator.userAgent.substr(0, 300), screen: [screen.width, screen.height, window.devicePixelRatio] } };
+    try {
+      fetch(URL_, { method: 'POST', keepalive: true, headers: { 'apikey': KEY, 'Authorization': 'Bearer ' + KEY,
+        'Content-Type': 'application/json', 'Prefer': 'return=minimal' }, body: JSON.stringify(body) }).catch(function () {});
+    } catch (e) {}
+  }
+  window.arpgCrumb = crumb;
+  window.arpgReport = send;
+  // the last run never said goodbye: it was killed
+  try {
+    var prev = localStorage.getItem('arpg_alive');
+    var prevBuild = localStorage.getItem('arpg_build');
+    if (prev === '1' && crumbs().length) {
+      var box = null; try { box = JSON.parse(localStorage.getItem('heartrot_box') || 'null'); } catch (e) {}      // poslední zápis černé skříňky (blackbox.js, běží až po tomhle)
+      send('crash', { previous_build: prevBuild, box: box });
+    }
+    localStorage.setItem('arpg_crumbs', '[]');
+    localStorage.setItem('arpg_alive', '1');
+    localStorage.setItem('arpg_build', BUILD);
+  } catch (e) {}
+  crumb('boot ' + BUILD);
+  document.addEventListener('visibilitychange', function () {
+    try { localStorage.setItem('arpg_alive', document.hidden ? '0' : '1'); } catch (e) {}
+    crumb(document.hidden ? 'hidden' : 'visible');
+  });
+  window.addEventListener('pagehide', function () { try { localStorage.setItem('arpg_alive', '0'); } catch (e) {} });
+  window.addEventListener('error', function (e) {
+    crumb('JS ERROR ' + (e.message || '') + ' @' + (e.filename || '') + ':' + (e.lineno || ''));
+    send('error', { message: String(e.message), at: (e.filename || '') + ':' + (e.lineno || '') });
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var m = e.reason && (e.reason.message || String(e.reason));
+    crumb('REJECTED ' + m);
+    send('error', { message: 'unhandled: ' + m });
+  });
+  var err = console.error;
+  console.error = function () {
+    var m = Array.prototype.join.call(arguments, ' ');
+    crumb('ERR ' + m);
+    if (/SCRIPT ERROR|Failed loading|out of memory|OOM|Aborted/i.test(m)) send('error', { message: m.substr(0, 2000) });
+    return err.apply(console, arguments);
+  };
+  // Haptics (task 9, research ch13): a short buzz on a shot, a hit, a kill, a hard landing, a blast. Android: the
+  // Vibration API. iPhone Safari (17.4+) has none, but toggling a hidden <input type="checkbox" switch> ticks the
+  // Taptic Engine - only inside a touch handler, so a buzz the game asks for is played on the next touch (the
+  // player's thumbs are on the glass all the time). Off when the setting VIBRATION is off (arpg_haptics=0).
+  var buzzWant = 0, buzzAt = 0, sw = null;
+  function hapticsOn() { try { return localStorage.getItem('arpg_haptics') !== '0'; } catch (e) { return true; } }
+  window.arpgBuzz = function (ms) {
+    if (!hapticsOn()) return;
+    if (navigator.vibrate) { try { navigator.vibrate(Math.max(5, Math.min(60, ms | 0))); } catch (e) {} return; }
+    buzzWant = ms; buzzAt = Date.now();
+  };
+  function tick() {
+    if (!buzzWant || Date.now() - buzzAt > 250) { buzzWant = 0; return; }
+    buzzWant = 0;
+    try {
+      if (!sw) {
+        var lab = document.createElement('label');
+        lab.style.cssText = 'position:fixed;left:-100px;top:-100px;width:1px;height:1px;opacity:0;pointer-events:none';
+        sw = document.createElement('input'); sw.type = 'checkbox'; sw.setAttribute('switch', '');
+        lab.appendChild(sw); document.body.appendChild(lab); sw._lab = lab;
+      }
+      sw._lab.click();
+    } catch (e) {}
+  }
+  document.addEventListener('touchstart', tick, { passive: true, capture: true });
+  document.addEventListener('touchend', tick, { passive: true, capture: true });
+  // a lost graphics context (message, reload, gentle start) is handled by tools/web/guard.js, it reports through arpgReport
+})();
+</script>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>Heartrot</title>
+		<meta name="description" content="Heartrot: a forest action RPG in your browser."><meta name="apple-mobile-web-app-title" content="Heartrot"><meta name="theme-color" content="#0a1016">
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<script>/*glasync*/(() => {
+if (window.__mem) return;
+const q = new URLSearchParams(location.search), old = q.get('mem') === 'old', MB = 1048576, PAGE = 65536;
+const FIRST = old ? 0 : (q.has('grow1') ? +q.get('grow1') || 0 : 448) * MB;
+const M = window.__mem = {heap: null, grown: 0, packs: 0, shared: 0, sharedN: 0, drop() {}};
+if (!window.arpgMem) window.arpgMem = () => M.heap ? Math.round(M.heap.buffer.byteLength / MB) : -1;
+const W = window.WebAssembly && WebAssembly.Memory && WebAssembly.Memory.prototype, grow = W && W.grow;
+if (grow) W.grow = function (n) {
+const was = this.buffer.byteLength, want = was + n * PAGE, B = window.__pad;
+if (want < 32 * MB) return grow.call(this, n);
+M.heap = this; M.grown++;
+const big = want < FIRST ? FIRST : want;
+if (B) B.grow(was / MB, big / MB);
+let r;
+if (big > want) try { r = grow.call(this, Math.ceil((big - was) / PAGE)); } catch (e) { r = undefined; }
+if (r === undefined) r = grow.call(this, n);
+if (B) B.grown();
+return r;
+};
+if (old) return;
+const U = Uint8Array.prototype, slice = U.slice;
+let pack = null;
+U.slice = function (a, b) {
+if (this.length > 5e7 && a === 0 && b === this.length && this.length === this.buffer.byteLength) { delete U.slice; pack = this; M.packs++; return this; }
+return slice.apply(this, arguments);
+};
+M.drop = () => { try { if (pack && window.structuredClone) structuredClone(pack.buffer, {transfer: [pack.buffer]}); } catch (e) {} pack = null; };
+const C = (window.BaseAudioContext || window.AudioContext || window.webkitAudioContext || {}).prototype, A = window.AudioBuffer && AudioBuffer.prototype;
+if (C && A && C.createBuffer && A.getChannelData && A.copyToChannel && window.WeakSet) {
+const create = C.createBuffer, get = A.getChannelData, none = new Float32Array(0), mine = new WeakSet();
+let from = null;
+A.getChannelData = function (c) { if (!mine.has(this)) return get.call(this, c); from = this; return none; };
+C.createBuffer = function (c, n, rate) {
+const f = from; from = null;
+if (f && f.numberOfChannels === c && f.length === n && f.sampleRate === rate) { M.shared += c * n * 4; M.sharedN++; return f; }
+const b = create.call(this, c, n, rate);
+if (f) for (let i = 0; i < Math.min(c, f.numberOfChannels); i++) b.copyToChannel(get.call(f, i), i, 0);
+mine.add(b);
+return b;
+};
+}
+})();
+(() => {
+if (window.__guard || !window.WebGL2RenderingContext) return;
+const KEY = 'heartrot_gpu', WIN = 600000, NEED = 3, GOOD = 60000, now = () => Date.now(), q = new URLSearchParams(location.search);
+let store = true, S = {};
+try { S = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; localStorage.setItem(KEY + '_t', '1'); localStorage.removeItem(KEY + '_t'); } catch (e) { store = false; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { store = false; } };
+const num = (x, d) => typeof x === 'number' && isFinite(x) ? x : d, lim = x => Math.max(0, Math.min(2, x | 0));
+try { const o = JSON.parse(localStorage.getItem('arpg_safe') || 'null'); if (o) { if (S.s === undefined) S.s = o.step; localStorage.removeItem('arpg_safe'); } } catch (e) {}
+const tidy = () => { S.s = lim(S.s); S.n = num(S.n, NEED); S.g = num(S.g, 0); S.t = (Array.isArray(S.t) ? S.t : []).filter(x => typeof x === 'number' && now() - x < WIN && x <= now()); };
+tidy();
+const pull = () => { if (store) try { const o = JSON.parse(localStorage.getItem(KEY) || 'null'); if (o && typeof o === 'object') { S = o; tidy(); } } catch (e) {} };
+const mine = k => { if (S[k] && S[k].tab === tab) delete S[k]; };
+let tab = ''; try { tab = sessionStorage.heartrot_tab = sessionStorage.heartrot_tab || Math.random().toString(36).slice(2, 9); } catch (e) {}
+const forced = q.has('safe') ? lim(+q.get('safe')) : -1, ua = navigator.userAgent;
+const inapp = (ua.match(/Instagram|FBAN|FBAV|FB_IAB|TikTok|musical_ly|Bytedance|Snapchat/i) || [''])[0];
+const G = window.__guard = {step: 0, stage: 'download', k: 0, ready: 0, lost: 0, inapp: !!inapp, back: null, over: false, other: false, mb: 0, peak: 0};
+const worse = from => { if (S.p) { S.n = Math.min(24, S.n * 2); S.p = 0; } S.s = lim(Math.max(S.s, Math.min(S.s, from) + 1)); S.g = 0; };
+const report = (what, x) => { try { if (window.arpgReport) arpgReport(what, Object.assign({safe: G.step, inapp: G.inapp, land: innerWidth > innerHeight, tries: S.t.length}, x || {})); } catch (e) {} };
+const run = S.run, alive = run && run.tab !== tab && now() - run.at < 7000;
+G.other = !!alive;
+if (S.back && now() - S.back.at < 120000) G.back = S.back;
+if (run && run.st && !alive && !G.back) {
+const early = run.st === 'load' || run.sec < 60;
+if (early || S.late) { worse(S.s); S.late = 0; } else S.late = 1;
+G.back = {why: 'killed', play: run.st === 'play'};
+report('gpu killed', {stage: run.stage, sec: run.sec, was: run.s, next: S.s});
+}
+if (!G.back && S.hid && S.hid.tab === tab && tab && now() - S.hid.at < 7200000) G.back = {why: 'discarded', play: S.hid.play};
+mine('hid'); delete S.back; if (!alive) delete S.run;
+G.step = forced >= 0 ? forced : S.s;
+if (q.has('back')) {
+G.back = G.back || {why: 'lost', play: q.get('back') === '2'};
+try { const u = new URL(location.href); u.searchParams.delete('back'); u.searchParams.delete('try'); history.replaceState(history.state, '', u.href); } catch (e) {}
+}
+save();
+if (G.step) try {
+const cap = G.step > 1 ? 1.25 : 1.5, real = window.devicePixelRatio || 1;
+if (real > cap) Object.defineProperty(window, 'devicePixelRatio', {get: () => cap, configurable: true});
+} catch (e) {}
+const P = WebGL2RenderingContext.prototype, O = {}, H = {}, size = new Map(), bound = {};
+const BPP = {0x881A: 8, 0x8814: 16, 0x822F: 4, 0x8230: 8, 0x8229: 1, 0x822B: 2, 0x822D: 2, 0x81A5: 2, 0x8051: 3, 0x8CAD: 8};
+let unit = 0, gl = null, total = 0;
+const note = (o, key, n) => { if (!o) return; let r = size.get(o); if (!r) size.set(o, r = {}); total += n - (r[key] || 0); r[key] = n; G.mb = Math.round(total / 1e6); if (G.mb > G.peak) G.peak = G.mb; if (window.__glw) __glw.pump(); };
+const drop = o => { const r = size.get(o); if (r) { for (const k in r) total -= r[k]; size.delete(o); G.mb = Math.round(total / 1e6); } };
+const tex = t => bound[unit + ':' + t], bytes = (f, fmt, w, h) => w * h * (BPP[f] || (fmt === 0x1907 ? 3 : fmt === 0x1903 ? 1 : 4));
+const wrap = (n, f) => { O[n] = P[n]; H[n] = f(P[n]); P[n] = H[n]; };
+const half = (f, at) => function (...a) {
+if (a[0] === 0x0DE1 && G.step > 1) {
+const t = tex(0x0DE1);
+if (t && a[1] === 0) t.__cut = !!t.__mip && a[at] !== undefined && a[at] !== null && Math.max(a[3], a[4]) >= 1024 && Math.min(a[3], a[4]) >= 8;
+if (t && t.__cut) { if (a[1] === 0) return; a[1]--; }
+}
+return f.apply(this, a);
+};
+wrap('activeTexture', f => function (u) { unit = u; f.call(this, u); });
+wrap('bindTexture', f => function (t, x) { bound[unit + ':' + t] = x; f.call(this, t, x); });
+wrap('texParameteri', f => function (t, n, v) { if (n === 0x2801 && t === 0x0DE1) { const x = tex(t); if (x) x.__mip = v >= 0x2700; } f.call(this, t, n, v); });
+wrap('texImage2D', f => { const g = half(f, 8); return function (...a) { g.apply(this, a); if (a.length >= 9) { const t = tex(a[0]); if (!(t && t.__cut && a[1] === 0)) note(t, a[0] + '/' + a[1], bytes(a[2], a[6], a[3], a[4])); } }; });
+wrap('compressedTexImage2D', f => { const g = half(f, 6); return function (...a) { g.apply(this, a); const t = tex(a[0]); if (!(t && t.__cut && a[1] === 0)) note(t, a[0] + '/' + a[1], a[8] || (typeof a[6] === 'number' ? a[6] : a[6] && a[6].byteLength || 0)); }; });
+wrap('deleteTexture', f => function (t) { drop(t); f.call(this, t); });
+wrap('bindBuffer', f => function (t, b) { bound['b' + t] = b; f.call(this, t, b); });
+wrap('bufferData', f => function (...a) { f.apply(this, a); const d = a[1]; note(bound['b' + a[0]], 'b', typeof d === 'number' ? d : !d ? 0 : a[4] ? a[4] * (d.BYTES_PER_ELEMENT || 1) : d.byteLength); });
+wrap('deleteBuffer', f => function (b) { drop(b); f.call(this, b); });
+wrap('bindRenderbuffer', f => function (t, r) { bound.r = r; f.call(this, t, r); });
+wrap('renderbufferStorage', f => function (t, i, w, h) { note(bound.r, 'r', bytes(i, 0, w, h)); f.call(this, t, i, w, h); });
+wrap('renderbufferStorageMultisample', f => function (t, s, i, w, h) { note(bound.r, 'r', bytes(i, 0, w, h) * Math.max(1, s)); f.call(this, t, s, i, w, h); });
+wrap('deleteRenderbuffer', f => function (r) { drop(r); f.call(this, r); });
+const KEEP = ['activeTexture', 'bindTexture', 'texParameteri', 'texImage2D', 'compressedTexImage2D'];
+function unhook() { for (const n in H) if (P[n] === H[n] && !(G.step > 1 && KEEP.includes(n))) P[n] = O[n]; size.clear(); }
+const ctx = HTMLCanvasElement.prototype.getContext;
+let lose = null;
+HTMLCanvasElement.prototype.getContext = function (...a) {
+const g = ctx.apply(this, a);
+if (this.id === 'canvas' && a[0] === 'webgl2') { if (g && !gl) { gl = g; try { lose = g.getExtension('WEBGL_lose_context'); } catch (e) {} } else if (!g) dead('no context'); }
+return g;
+};
+const t0 = performance.now(), sec = () => Math.round((performance.now() - t0) / 1000);
+const mark = () => { if (G.over || leaving || document.hidden) return; pull(); S.run = {st: G.ready ? 'play' : 'load', tab: tab, at: now(), sec: G.ready ? Math.round((performance.now() - G.ready) / 1000) : sec(), stage: G.stage, s: G.step}; save(); };
+G.at = (k, name) => {
+if (G.over) return;
+if (k > 1) { if (!G.ready) ready(); return; }
+if (k >= 0) G.k = k;
+if (name) G.stage = name;
+if (now() - (S.run ? S.run.at : 0) > 400) mark();
+};
+function ready() {
+G.ready = performance.now(); G.stage = where || 'title'; mark(); unhook();
+const h = document.getElementById('hr-foot'); if (h) h.remove();
+const r = document.getElementById('turn'); if (r) { r.style.bottom = 'auto'; r.style.top = '30%'; }
+if (G.back && G.back.why !== 'discarded') report('gpu ok', {why: G.back.why, sec: sec(), mb: G.peak});
+setInterval(mark, 5000);
+let seen = 0, t = performance.now();
+const timer = setInterval(() => {
+const n = performance.now(); if (!document.hidden) seen += Math.min(2000, n - t); t = n;
+if (G.over || seen < GOOD) return;
+clearInterval(timer); pull();
+S.late = 0;
+if (G.step === S.s) { S.g++; if (!S.s) S.p = 0; }
+if (G.step === S.s && S.s && S.g >= S.n) { S.s--; S.g = 0; S.p = 1; }
+save();
+}, 1000);
+}
+let where = '';
+G.play = on => { where = on; if (!G.over && G.ready) G.stage = on; };      // 'forest' | 'city' | 'title', po pokusu už během načítání
+let hidAt = document.hidden ? now() : 0, seenAt = 0, away = 0, leaving = false, waiting = false;
+const say = (text, tap) => {
+let m = document.getElementById('hr-note');
+if (!m) { m = document.createElement('div'); m.id = 'hr-note'; m.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:#0a1016;color:#ecdcc0;font:600 17px/1.5 system-ui,sans-serif;text-align:center;padding:28px;white-space:pre-line'; (document.body || document.documentElement).appendChild(m); }
+m.textContent = text;
+if (tap) m.onclick = () => go(true);
+};
+function go(byHand) {
+leaving = true;
+if (window.__mem) __mem.drop();
+const u = new URL(location.href);
+if (forced >= 0 || !store) { u.searchParams.set('safe', store && forced < 0 ? S.s : lim(G.step + (hidden ? 0 : 1))); u.searchParams.set('back', played ? 2 : 1); u.searchParams.set('try', byHand ? 0 : (+q.get('try') || 0) + 1); }
+if (u.href !== location.href) location.replace(u.href); else location.reload();
+}
+let hidden = false, played = false;
+function dead(why) {
+if (G.over || leaving) return;
+if (document.hidden) { waiting = why; return; }
+G.over = true; G.lost++; pull();
+hidden = !!waiting || away > 1500 && now() - seenAt < 3000;
+played = G.stage === 'forest' || G.stage === 'city';
+const W = window.__glw || {}, tries = store ? S.t.length : +q.get('try') || 0;
+report('gpu lost', {why: why, stage: G.stage, k: G.k, sec: sec(), play: G.ready ? Math.round((performance.now() - G.ready) / 1000) : -1, mb: G.mb, peak: G.peak, fly: W.wait ? W.wait.size : -1, line: W.line ? W.line.size : -1, programs: W.done | 0, hidden: hidden, shown: seenAt ? Math.round((now() - seenAt) / 1000) : -1});
+window.requestAnimationFrame = () => 0;
+mine('run');
+if (!hidden) { worse(G.step); if (window.__pad) __pad.lost(why); }
+if (why === 'no context' || tries >= (hidden ? 5 : 2)) {
+S.t = []; S.back = {at: now() + 3600000, why: 'lost', play: played}; save();
+const tip = G.inapp ? (/iPhone|iPad/.test(ua) ? '\nIt runs best in Safari.' : '\nIt runs best in your browser.') : '\nClosing other tabs can help.';
+say((why === 'no context' ? 'The graphics could not start.\nClose the browser completely, then open the game again.' : 'The graphics stopped.' + (store ? '\nYour progress is saved.' : '') + tip) + '\n\nTap to try again', true);
+return;
+}
+S.t.push(now()); S.back = {at: now(), why: hidden ? 'hidden' : 'lost', play: played}; save();
+say('One moment…');
+setTimeout(go, hidden ? 50 : 900);
+}
+G.dead = dead;
+addEventListener('webglcontextlost', e => { if (!gl || e.target !== gl.canvas) return; e.preventDefault(); e.stopImmediatePropagation(); dead('lost'); }, true);
+addEventListener('webglcontextrestored', e => { if (gl && e.target === gl.canvas) e.stopImmediatePropagation(); }, true);
+document.addEventListener('visibilitychange', () => {
+if (leaving) return;                                          // obnovení stránky pošle 'hidden' až po pagehide: není to zahození na pozadí
+pull();
+if (document.hidden) { hidAt = now(); mine('run'); if (!G.over) S.hid = {tab: tab, at: hidAt, play: G.stage === 'forest' || G.stage === 'city'}; save(); return; }
+if (S.hid) { mine('hid'); save(); }
+away = hidAt ? now() - hidAt : 0; seenAt = now();
+if (waiting || gl && gl.isContextLost()) { const w = waiting || 'lost'; waiting = true; dead(w); } else if (G.stage !== 'download') mark();
+});
+addEventListener('pagehide', e => {
+pull(); mine('run'); mine('hid'); save();
+if (e.isTrusted && !e.persisted) { leaving = true; try { if (lose) lose.loseContext(); } catch (x) {} }
+});
+addEventListener('pageshow', e => { if (e.persisted && gl && gl.isContextLost()) { waiting = true; dead('lost'); } });
+const foot = [inapp && (/iPhone|iPad/.test(ua) ? 'Runs best in Safari' : 'Runs best in your browser'), G.step && 'Loading with lighter graphics. This takes a little longer.'].filter(Boolean);
+if (foot.length) addEventListener('DOMContentLoaded', () => {
+const d = document.createElement('div'); d.id = 'hr-foot'; d.textContent = foot.join('\n');
+d.style.cssText = 'position:fixed;left:0;right:0;bottom:5%;z-index:9002;text-align:center;color:#8fa19c;font:500 13px/1.6 system-ui,sans-serif;white-space:pre-line;pointer-events:none';
+document.body.appendChild(d);
+});
+})();
+(() => {
+if (window.__pad) return;
+const BOX = 'heartrot_box', LAST = 'heartrot_crash', G = window.__guard, now = () => Date.now(), MB = x => x > 0 ? Math.round(x) : -1;
+const read = k => { try { const o = JSON.parse(localStorage.getItem(k) || 'null'); return o && typeof o === 'object' ? o : null; } catch (e) { return null; } };
+const keep = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+let tab = ''; try { tab = sessionStorage.heartrot_tab || ''; } catch (e) {}
+const B = {v: 1, tab: tab, t0: now(), at: now(), up: 0, open: document.hidden ? 0 : 1, map: 'loading', heap: -1, gl: -1, peak: -1, ev: []};
+const P = window.__pad = {box: B, last: null, text: '', writes: 0, ms: 0, worst: 0, sum: 0};
+const STALE = 15000;
+let other = !!(G && G.other);
+const MON = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' '), two = n => (n < 10 ? '0' : '') + n;
+const look = () => {
+const was = read(BOX), why = !was || was.v !== 1 || other ? '' : was.lost ? 'graphics' : was.bad ? 'error' : was.open ? 'killed' : '';
+if (why) {
+const d = new Date(was.at), p = read(LAST);
+P.last = Object.assign({}, was, {why: why, n: (p && p.n | 0) + 1, when: d.getDate() + ' ' + MON[d.getMonth()] + ' ' + two(d.getHours()) + ':' + two(d.getMinutes()), seen: now()});
+keep(LAST, P.last);
+} else P.last = read(LAST);
+const L = P.last;
+if (L) {
+const MAP = {loading: 'while loading', title: 'title screen', city: 'Lastlight', forest: 'forest'};
+P.text = ['Last crash: ' + L.when, (MAP[L.map] || L.map) + (L.near ? ', near ' + L.near : '') + ({graphics: ', graphics lost', error: ', engine error'}[L.why] || ''),
+'engine ' + (L.used > 0 ? L.used + ' of ' : '') + L.heap + ' MB, graphics ' + L.gl + ' MB, peak ' + L.peak].join('\n');
+}
+};
+look();
+const free = () => {
+if (!other) return true;
+const b = read(BOX);
+if (b && b.open && now() - b.at < STALE) return false;
+other = false; look();
+return true;
+};
+P.sent = () => { if (P.last) { P.last.sent = 1; keep(LAST, P.last); } };
+let off = null, wrote = 0, top = 32;
+const used = () => {
+const h = window.__mem && __mem.heap; if (!h || !h.buffer.byteLength) return -1;
+const u = new Int32Array(h.buffer), W1 = 262144, live = (at, step, end) => { for (let i = at; i < end && i < u.length; i += step) for (let k = 0; k < 256; k += 16) if (u[i + k]) return i; return -1; };
+for (let n = 0; n < 48 && top * W1 < u.length; n++) {
+if (live(top * W1, 1024, (top + 1) * W1) >= 0) { top++; continue; }
+const far = live((top + 1) * W1, 65536, (top + 17) * W1);
+if (far < 0) break;
+top = Math.floor(far / W1) + 1;
+}
+return top;
+};
+const write = () => {
+if (!free()) return;
+const t = performance.now();
+B.at = now(); B.up = Math.round(t / 1000); wrote = t;
+if (window.arpgMem) B.heap = arpgMem();
+B.used = used();
+keep(BOX, B); P.writes++; P.ms = performance.now() - t; P.sum += P.ms; P.worst = Math.max(P.worst, P.ms);
+};
+const say = (t, ago) => { B.ev.push(((performance.now() - (ago || 0)) / 1000).toFixed(1) + ' ' + String(t).slice(0, 120)); if (B.ev.length > 20) B.ev = B.ev.slice(-20); };
+P.note = t => { say(t); write(); };
+P.at = s => {
+try { const d = JSON.parse(s); for (const e of d.new) say(e[1], e[0]); delete d.new; Object.assign(B, d); } catch (e) { return; }
+if (off === null && G && G.ready && G.mb > 0) off = G.mb - B.vid;
+B.gl = MB(B.vid + (off || 0)); B.peak = Math.max(B.peak, B.gl, G ? G.peak : -1);
+if (G && B.gl > 0) { G.mb = B.gl; G.peak = B.peak; }
+write();
+};
+P.grow = (a, b) => { B.grow = Math.round(a) + '>' + Math.round(b); P.note('heap ' + B.grow); };
+P.grown = () => { delete B.grow; write(); };
+P.lost = w => { B.lost = w; P.note('graphics lost: ' + w); };
+const same = {};
+const fail = m => {
+m = String(m).slice(0, 300);
+if (/RuntimeError|out of memory|Aborted\(|unreachable|memory access|table index|null function|call stack/i.test(m)) B.bad = m;
+const k = m.replace(/[0-9]+/g, '#').slice(0, 80), s = same[k] = same[k] || {n: 0, t: ''};
+if (++s.n > 2 && s.n & (s.n - 1)) return;
+if (s.t) B.ev = B.ev.filter(x => !x.endsWith(s.t));
+s.t = (s.n > 1 ? 'js (' + s.n + 'x) ' : 'js ') + m.slice(0, 100);
+P.note(s.t);
+};
+addEventListener('error', e => { if (e.message) fail(e.message); });
+addEventListener('unhandledrejection', e => fail(e.reason && (e.reason.message || e.reason)));
+document.addEventListener('visibilitychange', () => { B.open = document.hidden ? 0 : 1; P.note(document.hidden ? 'hidden' : 'visible'); });
+addEventListener('pagehide', () => { B.open = 0; write(); });
+addEventListener('pageshow', e => { if (e.persisted) { B.open = 1; write(); } });
+const early = setInterval(() => {
+if (B.map !== 'loading') { clearInterval(early); return; }
+if (G) { B.act = G.stage; B.gl = MB(G.mb); B.peak = MB(G.peak); }
+write();
+}, 2000);
+write();
+})();
+(() => {
+let box = null, bar = null;
+window.hvozdLoad = k => {
+if (k > 1) { if (window.__glw) { __glw.playing = true; __glw.rest(); } if (box) { const b = box; box = null; b.style.opacity = 0; setTimeout(() => b.remove(), 400); } return; }
+if (!box) {
+box = document.createElement('div');
+box.id = 'hvozd-load';
+box.style.cssText = 'position:fixed;inset:0;z-index:9000;background:#0a1016;color:#b9c8c4;font:600 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .35s;pointer-events:none';
+box.innerHTML = '<div>Preparing the forest…</div><div style="width:min(46vw,340px);height:4px;border-radius:2px;background:#1c2a30;overflow:hidden"><div style="height:100%;width:0;background:#d9a65a;transition:width .3s"></div></div>';
+bar = box.lastChild.firstChild;
+(document.body || document.documentElement).appendChild(box);
+}
+bar.style.width = Math.round(k * 100) + '%';
+};
+})();
+(() => {
+if (/[?&]glasync=0/.test(location.search) || !window.WebGL2RenderingContext) return;
+const P = WebGL2RenderingContext.prototype, N = {};
+const FNS = ['getParameter', 'shaderSource', 'compileShader', 'getShaderParameter', 'getShaderInfoLog', 'attachShader', 'deleteShader', 'linkProgram',
+'getProgramParameter', 'getProgramInfoLog', 'getActiveUniform', 'getUniformLocation', 'getUniformBlockIndex', 'uniformBlockBinding',
+'transformFeedbackVaryings', 'bindAttribLocation', 'useProgram', 'deleteProgram'];
+for (const n of FNS) N[n] = P[n];
+const DONE = 0x91B1, LINK = 0x8B82, SAFE = window.__guard ? __guard.step : 0, POLL = SAFE ? 10 : 40, LATE = 4000, UNIFORMS = 0x8B86;
+const W = window.__glw = {total: 0, done: 0, late: 0, created: 0, blocked: 0, playing: false, skipAll: false, force: false, wait: new Set(), line: new Set(), errors: [], failed: 0, inRow: 0,
+max: +new URLSearchParams(location.search).get('fly') || [8, 2, 1][SAFE],
+busy() { step(false); return W.wait.size + W.line.size; },
+pump() { if (W.line.size && !busyNow && performance.now() - pumped > (SAFE ? 6 : 25)) step(true); }};
+let pumped = 0, busyNow = false;
+function step(soft) {
+if (!gl || busyNow) return;
+busyNow = true; pumped = performance.now();
+for (const p of [...W.wait]) if (soft ? soon(p) : ready(p)) finish(p);
+for (const p of W.line) { if (W.wait.size >= W.max && !W.force) break; W.line.delete(p); start(p); }
+busyNow = false;
+}
+const tick = setInterval(() => { if (W.playing && !W.line.size) clearInterval(tick); else W.pump(); }, SAFE ? 8 : 30);
+const H = {};
+let hooked = false;
+function hook(on) { if (on !== hooked) { hooked = on; for (const n in H) P[n] = on ? H[n] : N[n]; } }
+W.rest = () => { if (W.playing && W.wait.size === 0 && W.line.size === 0 && cur === null) hook(false); };
+let gl = null, ext = null, cur = null;
+function Loc(p, name) { this.p = p; this.name = name; this.real = undefined; }
+const RU = /\s*uniform[ \t]+(?:(?:highp|mediump|lowp)[ \t]+)?(\w+)[ \t]+(\w+)[ \t]*(?:\[([^\]]+)\])?[ \t]*[;=]/y;
+function uniforms(q) {
+if (q.list) return q.list;
+const out = new Map();
+for (const s of q.sh) for (let src = s.__src || '', i = 0; (i = src.indexOf('uniform ', i)) >= 0; i += 8) {
+RU.lastIndex = i;
+const m = RU.exec(src);
+if (!m) continue;
+const n = m[3] === undefined ? 1 : (parseInt(m[3]) || 64);
+const o = out.get(m[2]);
+if (!o || o.size < n) out.set(m[2], {name: m[3] === undefined ? m[2] : m[2] + '[0]', size: n, type: 0x1406});
+}
+return q.list = [...out.values()];
+}
+function start(p) {
+const q = p.__lz;
+if (q.on) return;
+q.on = true;
+W.line.delete(p);
+q.t0 = performance.now();
+q.next = q.t0 + POLL;
+for (const s of q.sh) { N.shaderSource.call(gl, s, s.__src); N.compileShader.call(gl, s); }
+for (const f of q.pre) N[f[0]].apply(gl, f[1]);
+N.linkProgram.call(gl, p);
+W.total++;
+W.wait.add(p);
+if (W.playing) W.late++;
+}
+function ask(p) { if (p.__lz.on) return true; if (W.force || W.wait.size < W.max) { start(p); return true; } W.line.add(p); if (W.playing) W.pump(); return p.__lz !== null && p.__lz.on; }
+function soon(p) { if (!p.__lz) return true; const t = performance.now(); if (t < p.__lz.next) return false; if (ready(p) || W.playing && t - p.__lz.t0 > LATE) return true; p.__lz.next = t + POLL; return false; }
+function ready(p) { return !ext || W.force || gl.isContextLost() || N.getProgramParameter.call(gl, p, DONE) !== false; }
+function finish(p) {
+const q = p.__lz;
+if (!q) return;
+start(p);
+if (N.getProgramParameter.call(gl, p, LINK)) W.inRow = 0;
+else if (!gl.isContextLost()) {
+const say = () => ((N.getProgramInfoLog.call(gl, p) || '') + ' ' + q.sh.map(s => N.getShaderInfoLog.call(gl, s) || '').join(' ')).trim();
+let e = say();
+if (!e) {
+for (const s of q.sh) N.compileShader.call(gl, s);
+N.linkProgram.call(gl, p);
+if (N.getProgramParameter.call(gl, p, LINK)) W.retried = (W.retried | 0) + 1; else e = say() || (W.inRow++, 'link failed without a message');
+}
+if (e) {
+W.failed++;
+if (W.errors.length < 5) { W.errors.push(e.slice(0, 400)); console.error('glasync: ' + e.slice(0, 1200) + ' [' + (q.scene ? 'scene' : 'other') + ' shader ' + q.sh.map(s => (s.__src || '').length).join('+') + ', ' + W.done + ' done]'); }
+if (W.inRow === 6 && window.__guard) setTimeout(() => __guard.dead('shaders'), 0);
+}
+}
+p.__lz = null;
+W.wait.delete(p);
+W.done++;
+const keep = N.getParameter.call(gl, gl.CURRENT_PROGRAM);
+N.useProgram.call(gl, p);
+for (const [name, slot] of q.blocks) {
+const i = N.getUniformBlockIndex.call(gl, p, name);
+if (i !== gl.INVALID_INDEX) N.uniformBlockBinding.call(gl, p, i, slot);
+}
+for (const [l, c] of q.uni) { if (l.real === undefined) l.real = N.getUniformLocation.call(gl, p, l.name); if (l.real) N[c[0]].call(gl, l.real, ...c[1]); }
+const t = p.uniformLocsById;
+if (t) for (const k in t) if (t[k] instanceof Loc) { const l = t[k]; if (l.real === undefined) l.real = N.getUniformLocation.call(gl, p, l.name); t[k] = l.real; }
+if (cur === p) cur = null; else N.useProgram.call(gl, keep);
+for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(gl, s); }
+}
+const lz = p => p && p.__lz;
+P.shaderSource = function (s, t) { s.__src = t; };
+P.compileShader = function (s) { };
+P.getShaderParameter = function (s, n) { return s.__src != null ? (n === 0x8B81 ? true : N.getShaderParameter.call(this, s, n)) : N.getShaderParameter.call(this, s, n); };
+P.attachShader = function (p, s) {
+if (!gl) { gl = this; ext = this.getExtension('KHR_parallel_shader_compile'); }
+(p.__sh = p.__sh || []).push(s);
+return N.attachShader.call(this, p, s);
+};
+P.linkProgram = function (p) {
+W.created++;
+const src = (p.__sh || []).map(s => s.__src || '');
+p.__lz = {sh: p.__sh || [], pre: p.__pre || [], uni: new Map(), blocks: new Map(), on: false, idx: [],
+scene: src.some(t => /#define (BASE_PASS|MODE_RENDER_DEPTH|USE_ADDITIVE_LIGHTING)\b/.test(t)) && src.some(t => t.includes('scene_data_block'))};
+p.__sh = p.__pre = null;
+};
+P.getProgramParameter = function (p, n) {
+const q = lz(p);
+if (!q) return N.getProgramParameter.call(this, p, n);
+if (n === LINK || n === DONE) return true;
+if (n === UNIFORMS) return uniforms(q).length;
+finish(p);
+return N.getProgramParameter.call(this, p, n);
+};
+P.getParameter = function (n) { return n === 0x8B8D && cur !== null ? cur : N.getParameter.call(this, n); };
+for (const n of ['getAttribLocation', 'getActiveAttrib', 'getUniform', 'validateProgram', 'getActiveUniformBlockParameter', 'getActiveUniformBlockName', 'getActiveUniforms', 'getFragDataLocation'])
+if (P[n]) P[n] = (f => function (p, ...a) { if (lz(p)) finish(p); return f.call(this, p, ...a); })(P[n]);
+P.getProgramInfoLog = function (p) { return lz(p) ? '' : N.getProgramInfoLog.call(this, p); };
+P.getActiveUniform = function (p, i) { const q = lz(p); return q ? uniforms(q)[i] : N.getActiveUniform.call(this, p, i); };
+P.getUniformLocation = function (p, name) { return lz(p) ? new Loc(p, name) : N.getUniformLocation.call(this, p, name); };
+P.getUniformBlockIndex = function (p, name) { const q = lz(p); if (!q) return N.getUniformBlockIndex.call(this, p, name); let i = q.idx.indexOf(name); if (i < 0) i = q.idx.push(name) - 1; return i; };
+P.uniformBlockBinding = function (p, i, slot) { const q = lz(p); if (q) q.blocks.set(q.idx[i], slot); else N.uniformBlockBinding.call(this, p, i, slot); };
+for (const n of ['transformFeedbackVaryings', 'bindAttribLocation'])
+P[n] = function (p, ...a) { (p.__pre = p.__pre || []).push([n, [p, ...a]]); };
+P.deleteShader = function (s) { if (s && s.__src != null) { s.__del = true; return; } return N.deleteShader.call(this, s); };
+P.deleteProgram = function (p) {
+const q = lz(p);
+if (q) { W.wait.delete(p); W.line.delete(p); p.__lz = null; for (const s of q.sh) { s.__src = null; if (s.__del) N.deleteShader.call(this, s); } if (cur === p) cur = null; }
+return N.deleteProgram.call(this, p);
+};
+P.useProgram = function (p) {
+if (lz(p)) {
+cur = p;
+hook(true);
+if (p.__lz.on && soon(p)) finish(p);
+return;
+}
+cur = null;
+if (hooked && W.playing) W.rest();
+N.useProgram.call(this, p);
+};
+P.beginTransformFeedback = (f => function (m) { if (cur !== null) { W.blocked++; finish(cur); } return f.call(this, m); })(P.beginTransformFeedback);
+const copy = a => ArrayBuffer.isView(a) ? a.slice() : a;
+for (const n of Object.getOwnPropertyNames(P)) if (/^uniform(\d|Matrix)/.test(n)) {
+const f = N[n] = P[n], vec = n.endsWith('v'), mat = n.startsWith('uniformMatrix');
+H[n] = function (l, a, b, c, d) {
+if (cur !== null) {
+if (!(l instanceof Loc)) return;
+let v;
+if (!vec) v = [a, b, c, d].slice(0, +n[7]);
+else if (mat) v = [a, c === undefined ? copy(b) : b.slice(c, d ? c + d : undefined)];
+else v = [b === undefined ? copy(a) : a.slice(b, c ? b + c : undefined)];
+cur.__lz.uni.set(l, [n, v]);
+return;
+}
+if (l instanceof Loc) { if (l.real === undefined) l.real = N.getUniformLocation.call(this, l.p, l.name); l = l.real; }
+switch (arguments.length) { case 2: return f.call(this, l, a); case 3: return f.call(this, l, a, b); case 4: return f.call(this, l, a, b, c); default: return f.call(this, l, a, b, c, d); }
+};
+}
+for (const n of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced', 'drawRangeElements']) {
+const f = N[n] = P[n];
+H[n] = function (...a) {
+if (cur !== null) {
+const p = cur;
+if ((p.__lz.scene || W.skipAll) && ext) { if (!ask(p) || !soon(p)) return; } else W.blocked++;
+finish(p);
+}
+return f.apply(this, a);
+};
+}
+hook(true);
+})();
+(() => {
+if (/[?&](prepass=1|gfx=old)(&|$)/.test(location.search) || !window.WebGL2RenderingContext) return;
+const P = WebGL2RenderingContext.prototype, g = P.getParameter;
+P.getParameter = function (n) { return n === 0x1F01 ? 'Apple GPU' : g.call(this, n); };
+})();</script><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Heartrot"><meta name="application-name" content="Heartrot"><meta name="apple-mobile-web-app-status-bar-style" content="black"><style>html,body{background:#0c0c0e;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}</style><script>(function(){var n=function(e){e.preventDefault();};["gesturestart","gesturechange","gestureend","dblclick","contextmenu","selectstart"].forEach(function(t){document.addEventListener(t,n,{passive:false});});document.addEventListener("touchmove",function(e){if(e.scale&&e.scale!==1)e.preventDefault();},{passive:false});})();</script><script>(function(){var C=window.AudioContext||window.webkitAudioContext;if(!C)return;var L=[];function W(o){var c=o?new C(o):new C();L.push(c);return c;}W.prototype=C.prototype;window.AudioContext=W;if(window.webkitAudioContext)window.webkitAudioContext=W;function wake(){for(var i=0;i<L.length;i++){var c=L[i];if(c.state!=='running'&&c.state!=='closed'){try{c.resume();}catch(e){}}}}['touchend','pointerup','keydown'].forEach(function(t){document.addEventListener(t,wake,{capture:true,passive:true});});document.addEventListener('visibilitychange',function(){if(!document.hidden)wake();});})();</script>
+	<style>
+#cover{position:fixed;inset:0;z-index:9000;background:#0a1016;color:#b9c8c4;font:600 15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .35s;pointer-events:none}
+#cover h1{margin:0 0 6px;font-size:34px;letter-spacing:.2em;text-indent:.2em;color:#ecdcc0;font-weight:700}
+#cover .bar{width:min(46vw,340px);height:4px;border-radius:2px;background:#1c2a30;overflow:hidden}
+#cover .bar div{height:100%;width:0;background:#d9a65a;transition:width .3s}
+#turn{position:fixed;left:0;right:0;bottom:12%;z-index:9001;text-align:center;color:#ecdcc0;font:600 17px system-ui,sans-serif;pointer-events:none;display:none}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:block}}
+#status-splash,#status-progress{display:none!important}
+</style></head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="cover"><h1>HEARTROT</h1><div id="cover-text">Loading the game…</div><div class="bar"><div id="cover-bar"></div></div></div>
+		<div id="turn">Rotate your phone to landscape</div>
+		<script>
+(function(){
+	var box=document.getElementById('cover'),bar=document.getElementById('cover-bar'),text=document.getElementById('cover-text'),top=0;
+	function put(p,t){top=Math.max(top,p);bar.style.width=Math.round(top*100)+'%';if(text.textContent!==t)text.textContent=t;}
+	window.coverDownload=function(k){put(.6*Math.min(1,k),'Loading the game… '+Math.round(Math.min(1,k)*100)+' %');};
+	window.coverGone=function(){if(!box)return;var b=box;box=null;b.style.opacity=0;setTimeout(function(){b.remove();},400);};
+	// the game reports 0..1 while it builds the forest and compiles shaders, 2 when it is playable (view/boot.gd)
+	window.hvozdLoad=function(k){if(k>1){var g=window.__glw;if(g){g.playing=true;g.rest();}window.coverGone();return;}put(.6+.4*k,'Preparing the forest…');};
+})();
+		</script>
+		<div id="status">
+			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":["--", "--mode", "region", "--profile", "fresh", "--slice", "full", "--seed", "7", "--mill_walk", "1", "--resin_run", "1", "--woodcraft", "1", "--atelier", "1", "--gait", "1", "--move1", "1", "--move2", "1", "--move3", "1"],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"mainPack":"index.7be6f3e.pck","fileSizes":{"index.7be6f3e.pck":96421836,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+if(new URLSearchParams(location.search).has('at'))GODOT_CONFIG.args.push('--save','forest_preview172');
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		window.coverGone();
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					window.coverDownload(current / total);
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
